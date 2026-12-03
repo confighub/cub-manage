@@ -175,8 +175,8 @@ policy Space and enforced in each Space that opts into the group:
   no-control-plane                            no toleration of the control-plane taint
 
 Each rule is a plain per-resource vet-cel check (a single Unit answers it), created
-with Warn=true (advisory ValidationWarnings, never blocking). Promote one to blocking
-with: cub trigger update <slug> --space <policy-space> --unwarn
+with Warn=true (advisory ValidationWarnings, never blocking). Promote one to blocking once its warnings are worked down with:
+  cub manage guardrails update <rule> --enforce --commit
 
 replicas-spread and topology-key-exists read the facts of the Unit's Target, and
 pass where there are none. minDomains above the zone count is in 'findings'.

@@ -97,9 +97,11 @@ Space and enforced in each Space that opts into the group:
 The coverage rule reads the ServiceMonitors on the Service's cluster: those of
 the Units released to the same Target as the Space, which each Space selects
 for itself. A change to a ServiceMonitor re-runs the rule on the Units that read
-it. A Unit with no Target is on no known cluster, so it passes. Triggers are
-Warn=true; promote to blocking with
-  cub trigger update observability-servicemonitor-coverage --space <policy-space> --unwarn
+it. A Unit with no Target is on no known cluster, so it passes.
+
+Triggers are created with Warn=true (advisory ValidationWarnings, never blocking).
+Promote one to blocking once its warnings are worked down with:
+  cub manage guardrails update observability-servicemonitor-coverage --enforce --commit
 
 Except one resource from a rule with 'cub manage guardrails exception add';
 'cub manage guardrails exception list' shows what is excepted, and why.`,

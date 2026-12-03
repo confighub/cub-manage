@@ -198,8 +198,8 @@ policy Space and enforced in each Space that opts into the group:
   rbac-pod-create                       no creating pods (optional: --check)
 
 Triggers are created with Warn=true (advisory ValidationWarnings, never blocking), so
-installing on an existing fleet never blocks anyone. Promote one to blocking
-later with: cub trigger update <slug> --space <policy-space> --unwarn
+installing on an existing fleet never blocks anyone. Promote one to blocking once its warnings are worked down with:
+  cub manage guardrails update <rule> --enforce --commit
 
 Except one resource from a rule with 'cub manage guardrails exception add';
 'cub manage guardrails exception list' shows what is excepted, and why.`,

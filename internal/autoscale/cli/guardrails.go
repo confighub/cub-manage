@@ -70,8 +70,8 @@ policy Space and enforced in each Space that opts into the group:
                           measure
 
 The rules are created with Warn=true (advisory ValidationWarnings, never blocking).
-Promote it to blocking with:
-cub manage guardrails update autoscale-not-pinned --enforce --commit
+Promote one to blocking once its warnings are worked down with:
+  cub manage guardrails update <rule> --enforce --commit
 
 Schema validation, which checks the ScaledObjects convert-keda writes, is the
 validate rule of the tool-level basic group: 'cub manage guardrails install'.
