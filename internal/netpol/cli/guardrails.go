@@ -189,8 +189,8 @@ policy Space and enforced in each Space that opts into the group:
   netpol-allowed-at-both-ends  a flow a rule allows is allowed at the other end too
 
 Triggers are created with Warn=true (advisory ValidationWarnings, never blocking).
-Promote one to blocking later with:
-  cub trigger update <slug> --space <policy-space> --unwarn
+Promote one to blocking once its warnings are worked down with:
+  cub manage guardrails update <rule> --enforce --commit
 
 The last four read the NetworkPolicies, workloads and Namespaces on the
 cluster: those of the Units released to the same Target as the Space, which each
