@@ -83,6 +83,9 @@ cub manage guardrails exception list -o table                # what is excepted,
 cub manage guardrails exception add-temporary --rule workload-runs-nonroot \
     --reason "images rebuilt in Q1" --commit --change-desc "enforce now, fix later"
 cub manage guardrails exception list --temporary -o table    # the failures still to fix
+cub manage guardrails intent add shop-dev/web --intent minimize-cost \
+    --reason "dev runs one replica" --commit --change-desc "web trades availability for cost"
+cub manage guardrails intent list -o table                   # what each resource is for, and the rules honoring it
 cub manage guardrails status --by-rule -o table              # each rule: Created, Audited, Enforced, Disabled
 cub manage guardrails status --framework cis-v1.12 -o table  # each CIS control: its checks and how far they have got
 cub manage guardrails update workload-runs-nonroot --priority High --enforced-by 2026-12-31 --commit

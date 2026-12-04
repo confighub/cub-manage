@@ -103,7 +103,10 @@ reports each control of a framework -- the CIS benchmarks, NSA, MITRE, SOC 2 --
 by the checks that correspond to it and how far their rules have got.
 
 'exception' excepts a resource from one rule of any group, removes an exception,
-and lists every resource excepted and why.
+and lists every resource excepted and why. 'intent' declares what a resource
+is for, such as minimize-cost, which excepts it from every rule whose practice
+that trades away, or prometheus, which opts it into the rules that check only
+the resources declaring it.
 
 'update' sets a rule's priority and the date it is due to be enforced, and
 enforces it once its warnings are worked down.`,
@@ -114,7 +117,7 @@ enforces it once its warnings are worked down.`,
 		cmd.AddCommand(sub)
 	}
 	cmd.AddCommand(basicPack.InstallCmd(cub.Preflight), guardrails.StatusCmd(cub.Preflight, allPacks, regolibrary.Frameworks()),
-		guardrails.ExceptionCmd(cub.Preflight, allPacks...),
+		guardrails.ExceptionCmd(cub.Preflight, allPacks...), guardrails.IntentCmd(cub.Preflight, allPacks...),
 		guardrails.UpdateCmd(cub.Preflight, allPacks...))
 	return cmd
 }

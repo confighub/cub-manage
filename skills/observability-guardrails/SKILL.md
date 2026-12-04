@@ -18,7 +18,7 @@ ServiceMonitor coverage is a **cross-Unit** property: the ServiceMonitor and the
 
 ## When to use
 
-- "Enforce that metrics Services are scraped." → `guardrails install` (preview), then `--commit`.
+- "Enforce that metrics Services are scraped." → `guardrails install` (preview), then `--commit`, and the `prometheus` intent on each Service Prometheus is to scrape, which opts it into the coverage rule.
 - "Warn on Services with no ServiceMonitor." → the `install`ed Trigger.
 - "Which Services are flagged?" → `cub manage guardrails status`.
 
@@ -51,6 +51,8 @@ metadata:
 ```
 
 That rule's Trigger skips the resources carrying it; the other rules still check them. Adding one is a config change for the user to make deliberately (`cub manage guardrails exception add <space>/<unit> --rule <rule> --reason "<why>"`, with `--resource <type>/[<namespace>/]<name>`, as in `apps/v1/Deployment/shop/web`, when the Unit holds more than one resource), not a way to silence a warning. `cub manage guardrails exception list` shows every resource excepted from a rule and the reason recorded; `exception remove` takes one away.
+
+`observability-servicemonitor-coverage` is opt-in: it checks only the Services declaring the `prometheus` intent, `intent.guardrails.confighub.com/prometheus`, and no other Service. Declaring it on a Service Prometheus is meant to scrape is the user's decision (`cub manage guardrails intent add <space>/<unit> --resource v1/Service/<namespace>/<name> --intent prometheus`); `cub manage guardrails intent list --intent prometheus` lists the Services declaring it.
 
 ## Stop conditions
 

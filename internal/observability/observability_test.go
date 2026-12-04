@@ -51,6 +51,11 @@ func TestExposesMetrics(t *testing.T) {
 	if !annotated["c1"].Services[0].ExposesMetrics() {
 		t.Errorf("prometheus.io/scrape=true should expose metrics")
 	}
+
+	declared := fleet(t, `{"apiVersion":"v1","kind":"Service","metadata":{"name":"d","namespace":"x","annotations":{"intent.guardrails.confighub.com/prometheus":"true"}},"spec":{"ports":[{"name":"http","port":80}]}}`)
+	if !declared["c1"].Services[0].ExposesMetrics() {
+		t.Errorf("a Service declaring the prometheus intent should expose metrics")
+	}
 }
 
 func TestCoverage_UncoveredThenCovered(t *testing.T) {
