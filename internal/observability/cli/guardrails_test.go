@@ -7,10 +7,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/confighub/sdk/managerkit/guardrails"
+
 	"github.com/confighub/cub-manage/internal/celrule/celruletest"
 )
 
-// A Service exposing metrics is selected by a ServiceMonitor on its cluster, in its namespace
+// A Service Prometheus is to scrape is selected by a ServiceMonitor on its cluster, in its namespace
 // or one the monitor's namespaceSelector names.
 func TestServiceMonitorCoverage(t *testing.T) {
 	check := celruletest.Check(t, Pack, "observability-servicemonitor-coverage")
@@ -35,11 +37,23 @@ func TestServiceMonitorCoverage(t *testing.T) {
 	celruletest.Expect(t, celruletest.EvalCheckOther(t, onCluster, nil,
 		monitors(strings.Replace(monitor("shop", ""), "app: api", "app: web", 1)), check, api), "metadata.labels")
 
-	// The scrape annotation marks a metrics Service too; a Service with neither is not one.
-	scraped := "apiVersion: v1\nkind: Service\nmetadata:\n  name: web\n  namespace: shop\n  annotations:\n    prometheus.io/scrape: \"true\"\n"
-	celruletest.Expect(t, celruletest.EvalCheckOther(t, onCluster, nil, nil, check, scraped), "metadata.labels")
-	celruletest.Expect(t, celruletest.EvalCheckOther(t, onCluster, nil, nil, check, strings.Replace(api, "name: Metrics", "name: http", 1)))
+	// The rule's WhereResource picks the Services declaring the prometheus intent, so any Service
+	// it is given is one Prometheus is to scrape, whatever its ports are named.
+	celruletest.Expect(t, celruletest.EvalCheckOther(t, onCluster, nil, nil, check, strings.Replace(api, "name: Metrics", "name: http", 1)), "metadata.labels")
 	celruletest.Expect(t, celruletest.EvalCheckOther(t, map[string]any{}, nil, nil, check, api))
+}
+
+// The coverage rule is opt-in: it checks only the Services declaring the prometheus intent.
+func TestServiceMonitorCoverageIsOptIn(t *testing.T) {
+	for _, c := range Pack.Checks {
+		want := ""
+		if c.Name == "observability-servicemonitor-coverage" {
+			want = guardrails.IntentPrometheus
+		}
+		if c.OptInIntent != want {
+			t.Errorf("%s: OptInIntent = %q, want %q", c.Name, c.OptInIntent, want)
+		}
+	}
 }
 
 func TestUnrelatedResourcesPass(t *testing.T) {

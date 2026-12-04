@@ -9,7 +9,6 @@ package cli
 
 import (
 	"context"
-	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -18,19 +17,11 @@ import (
 
 	"github.com/confighub/cub-manage/internal/celrule"
 	"github.com/confighub/cub-manage/internal/cub"
-	"github.com/confighub/cub-manage/internal/observability"
 )
 
 // otherMonitors are the ServiceMonitors on a Service's cluster, which the coverage
 // check reads.
 var otherMonitors = guardrails.OtherData{Key: "servicemonitors", ResourceTypes: []string{"monitoring.coreos.com/v1/ServiceMonitor"}}
-
-// exposesMetrics: the Service r looks like a metrics scrape target, by a port named
-// like a metrics port or a prometheus.io/scrape: "true" annotation.
-var exposesMetrics = "(r.?metadata.?annotations.orValue(null) != null && " +
-	"r.metadata.annotations[?'prometheus.io/scrape'].orValue('') == 'true' || " +
-	"(r.?spec.?ports.orValue(null) != null ? r.spec.ports : []).exists(p, " +
-	"p.?name.orValue('').lowerAscii() in ['" + strings.Join(observability.MetricsPortNames(), "', '") + "']))"
 
 // monitorSelects is whether the ServiceMonitor m selects the Service s: its namespaceSelector
 // names s's namespace -- any, a list, or by default its own -- and its selector selects s's
@@ -56,21 +47,24 @@ var celServiceMonitorSelects = celrule.When(
 	"["+celrule.Failure("'spec.selector'", "r.?spec.?selector",
 		"'the ServiceMonitor selects no Service on the cluster, so it scrapes nothing'")+"]")
 
-// celServiceMonitorCoverage fails a metrics Service that no ServiceMonitor on its
-// cluster selects. A Unit with no Target is on no known cluster, so it passes.
+// celServiceMonitorCoverage fails a Service that no ServiceMonitor on its cluster selects. Its
+// rule checks only the Services declaring the prometheus intent: whether Prometheus is to scrape a
+// Service is the owner's decision, which no port name tells reliably. A Unit with no Target is on
+// no known cluster, so it passes.
 var celServiceMonitorCoverage = celrule.When(
-	celrule.OnACluster+" && "+exposesMetrics+" && !"+celrule.Other(otherMonitors.Key)+".exists(m, "+monitors+")",
+	celrule.OnACluster+" && !"+celrule.Other(otherMonitors.Key)+".exists(m, "+monitors+")",
 	"["+celrule.Failure("'metadata.labels'", "r.?metadata.?labels",
-		"'no ServiceMonitor selects this metrics Service in namespace ' + "+celrule.NamespaceOf("r"))+"]")
+		"'no ServiceMonitor selects this Service, which declares the prometheus intent, in namespace ' + "+celrule.NamespaceOf("r"))+"]")
 
 var Pack = guardrails.Pack{
 	Group: "observability",
 	Checks: []guardrails.Check{
 		{Control: "CH-1301", Name: "observability-servicemonitor-coverage", Rule: "observability-servicemonitor-coverage",
 			DisplayName: "Metrics Services have a ServiceMonitor",
-			Description: "Warns on a Service exposing metrics -- a port named metrics, http-metrics, monitoring, prometheus or telemetry, or a prometheus.io/scrape: \"true\" annotation -- that no ServiceMonitor on its cluster selects, so nothing scrapes it. Not checked for a Unit with no Target. Fix: `cub manage observability ensure-servicemonitor`.",
+			Description: "Warns on a Service declaring the prometheus intent, annotated " + guardrails.IntentAnnotationPrefix + guardrails.IntentPrometheus + ", that no ServiceMonitor on its cluster selects, so nothing scrapes it. Checks no other Service. Not checked for a Unit with no Target. Fix: `cub manage observability ensure-servicemonitor`.",
 			Engine:      guardrails.EngineCEL, Priority: guardrails.PriorityLow,
 			Fix:           "cub manage observability ensure-servicemonitor",
+			OptInIntent:   guardrails.IntentPrometheus,
 			ResourceTypes: []string{"v1/Service"}, OtherData: []guardrails.OtherData{otherMonitors},
 			Failures: celServiceMonitorCoverage},
 		{Control: "CH-1302", Name: "servicemonitor-selects", Rule: "servicemonitor-selects", DisplayName: "ServiceMonitors select a Service",
@@ -90,11 +84,15 @@ func newGuardrailsCmd() *cobra.Command {
 		Long: `guardrails manages the observability guardrail pack, defined once in a policy
 Space and enforced in each Space that opts into the group:
 
-  observability-servicemonitor-coverage   a Service exposing metrics has a
-                                          ServiceMonitor that scrapes it
+  observability-servicemonitor-coverage   a Service declaring the prometheus
+                                          intent has a ServiceMonitor that
+                                          scrapes it
   servicemonitor-selects                  a ServiceMonitor selects some Service
 
-The coverage rule reads the ServiceMonitors on the Service's cluster: those of
+The coverage rule is opt-in: it checks only the Services that declare the
+prometheus intent, as 'cub manage guardrails intent add <space>/<unit>
+--resource v1/Service/<namespace>/<name> --intent prometheus' declares it.
+It reads the ServiceMonitors on the Service's cluster: those of
 the Units released to the same Target as the Space, which each Space selects
 for itself. A change to a ServiceMonitor re-runs the rule on the Units that read
 it. A Unit with no Target is on no known cluster, so it passes.

@@ -204,6 +204,12 @@ func withParams(c guardrails.Check, params ...guardrails.Param) guardrails.Check
 	return c
 }
 
+// exceptIntents makes the resources declaring one of intents excepted from c.
+func exceptIntents(c guardrails.Check, intents ...string) guardrails.Check {
+	c.ExceptIntents = intents
+	return c
+}
+
 func withOtherData(c guardrails.Check, otherData ...guardrails.OtherData) guardrails.Check {
 	c.OtherData = otherData
 	return c
@@ -246,10 +252,10 @@ var moreChecks = []guardrails.Check{
 		celHighUID, celrule.Controllers, "SC:container-security-context-user-group-id")),
 
 	// Resources.
-	withFix(celCheck("CH-0341", "requests", guardrails.PriorityHigh, "Containers request CPU and memory",
-		"Warns on a container that requests no CPU or no memory, so the scheduler places it as if it needed none and it is the first evicted. Fix: `cub manage workload set-resources <space>/<unit>`.",
+	exceptIntents(withFix(celCheck("CH-0341", "requests", guardrails.PriorityHigh, "Containers request CPU and memory",
+		"Warns on a container that requests no CPU or no memory, so the scheduler places it as if it needed none and it is the first evicted. Skips a workload declaring the minimize-cost intent. Fix: `cub manage workload set-resources <space>/<unit>`.",
 		celRequests, celrule.Controllers, "KS:C-0268", "KS:C-0269", "SC:container-resources", "GK:containerrequests", "KY:require-pod-requests-limits"),
-		"cub manage workload set-resources <space>/<unit>"),
+		"cub manage workload set-resources <space>/<unit>"), guardrails.IntentMinimizeCost),
 	celCheck("CH-0342", "emptydir-size-limit", guardrails.PriorityMedium, "emptyDir volumes set a sizeLimit",
 		"Warns on an emptyDir volume with no sizeLimit, which can fill the node's disk, or, with medium: Memory, use memory the container's limit counts. Fix: set sizeLimit.",
 		celEmptyDirSizeLimit, celrule.Controllers, "KY:require-emptydir-requests-limits"),
@@ -278,12 +284,12 @@ var moreChecks = []guardrails.Check{
 	celCheck("CH-0367", "pdb-unhealthy-eviction", guardrails.PriorityLow, "PodDisruptionBudgets let unhealthy pods go",
 		"Warns on a PodDisruptionBudget without unhealthyPodEvictionPolicy: AlwaysAllow, so pods that are not ready count against it and can stop a node from draining. Fix: set unhealthyPodEvictionPolicy: AlwaysAllow.",
 		celPDBUnhealthyEviction, pdbTypes, "KL:pdb-unhealthy-pod-eviction-policy"),
-	withOtherData(withParams(celCheck("CH-0368", "replicas", guardrails.PriorityMedium, "Workloads run enough replicas where it matters",
-		"Warns on a Deployment or StatefulSet in a Space whose Environment label is one of replicas.environments that runs fewer than replicas.min replicas, 1 when it sets none, and that no autoscaler on its cluster scales, so one pod's loss is an outage. For a Unit with no Target, a workload setting no replicas is taken to be autoscaled. Fix: raise replicas, or add an autoscaler.",
+	exceptIntents(withOtherData(withParams(celCheck("CH-0368", "replicas", guardrails.PriorityMedium, "Workloads run enough replicas where it matters",
+		"Warns on a Deployment or StatefulSet in a Space whose Environment label is one of replicas.environments that runs fewer than replicas.min replicas, 1 when it sets none, and that no autoscaler on its cluster scales, so one pod's loss is an outage. For a Unit with no Target, a workload setting no replicas is taken to be autoscaled. Skips a workload declaring the minimize-cost intent. Fix: raise replicas, or add an autoscaler.",
 		celReplicas, scaledTypes, "SC:deployment-replicas", "KL:minimum-three-replicas", "KY:require-deployments-have-multiple-replicas"),
 		guardrails.Param{Name: "min", Description: "the fewest replicas", Default: "2"},
 		guardrails.Param{Name: "environments", Description: "the Environment label values, comma-separated, where the minimum applies", Default: "prod"}),
-		otherAutoscalers),
+		otherAutoscalers), guardrails.IntentMinimizeCost),
 	celCheck("CH-0369", "rolling-update", guardrails.PriorityLow, "Deployments roll their updates",
 		"Warns on a Deployment whose strategy is Recreate, which stops every pod before starting the new ones. Fix: use RollingUpdate, or except a workload that cannot run two versions at once.",
 		celRollingUpdate, []string{"apps/v1/Deployment"}, "SC:deployment-strategy", "KL:no-rolling-update-strategy"),

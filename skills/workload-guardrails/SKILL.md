@@ -64,6 +64,8 @@ metadata:
 
 That rule's Trigger skips the resources carrying it; the other rules still check them. Adding one is a config change for the user to make deliberately (`cub manage guardrails exception add <space>/<unit> --rule <rule> --reason "<why>"`, with `--resource <type>/[<namespace>/]<name>`, as in `apps/v1/Deployment/shop/web`, when the Unit holds more than one resource), not a way to silence a warning. `cub manage guardrails exception list` shows every resource excepted from a rule and the reason recorded; `exception remove` takes one away.
 
+A resource can instead declare what it is for, with an intent that several rules honor: `intent.guardrails.confighub.com/minimize-cost` on a workload deliberately run with a single replica and no resource requests or limits excepts it from `replicas`, `requests`, `workload-has-limits` and `workload-pdb-coverage`, and from `replicas-spread` in the scheduling group; on a HorizontalPodAutoscaler, from `autoscale-min-replicas`. Declaring one is likewise the user's decision (`cub manage guardrails intent add <space>/<unit> --intent <intent> --reason "<why>"`); `cub manage guardrails intent list` shows which resources declare which intents, and the rules honoring each.
+
 ## Stop conditions
 
 - A Space is skipped (its own Triggers, a custom WhereTrigger, or a TriggerFilterID) — report it; wiring it means adding the `workload` group to that Space's existing selection (a `triggers-and-applygates` task), not overwriting it.

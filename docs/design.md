@@ -125,6 +125,14 @@ leaves in place. A resource is excepted from one rule by the annotation
 exception` adds, removes and lists them: an exception is a decision about one resource, so `add`
 takes `--resource` whenever the Unit holds more than one, and `list` reads every exception back
 with its reason, and counts the exceptions to each rule, including the rules that have none.
+An intent, the annotation `intent.guardrails.confighub.com/<intent>`, says what a resource is for
+in a word several rules understand, from the well-known intents managerkit defines: `minimize-cost`
+excepts a workload from `replicas`, `requests`, `workload-has-limits`, `workload-pdb-coverage` and
+`replicas-spread`, and an autoscaler from `autoscale-min-replicas`, and `prometheus` opts a
+Service into `observability-servicemonitor-coverage`, which checks no other Service. A check names
+the intents that except a resource from it (`ExceptIntents`) or the one it is opted into by
+(`OptInIntent`), and its rule's WhereResource tests the annotation. `cub manage guardrails intent`
+adds, removes and lists them.
 Rules about every resource or every Unit rather than one group's kinds are the tool's: the `basic` group, installed with `cub manage guardrails install` (section 7.6). So are the packs no command group owns -- `exposure` (Services, Ingresses, Gateways, and Traefik's IngressRoutes), `secrets`, `metadata` and `storage` -- each installed with `cub manage guardrails <pack> install` and opted into on its own.
 
 Most rules are per-resource CEL expressions run by `vet-cel`, or another validating function such
@@ -189,6 +197,7 @@ Tool commands are the ones that would otherwise be identical in every group:
 | `guardrails exception add` / `remove`   | Except one resource from one rule of any group, with the reason; remove it   |
 | `guardrails exception add-temporary`    | Except every resource failing a rule now, with a reason starting `ToBeFixed`, so the rule can be enforced before they are fixed |
 | `guardrails exception list`             | Every resource excepted from a rule, with its reason, and the count per rule; with `--temporary`, only those still to be fixed |
+| `guardrails intent add` / `remove` / `list` | Declare what a resource is for, such as `minimize-cost` or `prometheus`, so the rules honoring the intent skip it or check it; remove it; list them with the rules honoring each |
 | `guardrails update`                     | Set a rule's priority and the date it is due to be enforced; enforce it, or return it to audit |
 | `profile install` / `list` / `apply`    | Seed every group's profiles into the shared library; list them; apply one    |
 

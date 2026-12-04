@@ -13,6 +13,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/confighub/sdk/managerkit/guardrails"
 )
 
 // ResourceOrigin records where a resource came from in ConfigHub.
@@ -84,9 +86,13 @@ func MetricsPortNames() []string {
 	return slices.Sorted(maps.Keys(metricsPortNames))
 }
 
-// ExposesMetrics reports whether the Service looks like a metrics scrape target:
-// a port named like a metrics port, or a prometheus.io/scrape=true annotation.
+// ExposesMetrics reports whether the Service is a metrics scrape target: it
+// declares the prometheus intent, or looks like one, by a port named like a
+// metrics port or a prometheus.io/scrape=true annotation.
 func (s *ServiceEntity) ExposesMetrics() bool {
+	if _, ok := s.Annotations[guardrails.IntentAnnotation(guardrails.IntentPrometheus)]; ok {
+		return true
+	}
 	if s.Annotations["prometheus.io/scrape"] == "true" {
 		return true
 	}
