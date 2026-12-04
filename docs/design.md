@@ -127,7 +127,8 @@ takes `--resource` whenever the Unit holds more than one, and `list` reads every
 with its reason, and counts the exceptions to each rule, including the rules that have none.
 An intent, the annotation `intent.guardrails.confighub.com/<intent>`, says what a resource is for
 in a word several rules understand, from the well-known intents managerkit defines: `minimize-cost`
-excepts a workload from `replicas`, `requests` and `workload-has-limits`, and `prometheus` opts a
+excepts a workload from `replicas`, `requests`, `workload-has-limits`, `workload-pdb-coverage` and
+`replicas-spread`, and an autoscaler from `autoscale-min-replicas`, and `prometheus` opts a
 Service into `observability-servicemonitor-coverage`, which checks no other Service. A check names
 the intents that except a resource from it (`ExceptIntents`) or the one it is opted into by
 (`OptInIntent`), and its rule's WhereResource tests the annotation. `cub manage guardrails intent`
