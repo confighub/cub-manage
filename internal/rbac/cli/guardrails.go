@@ -89,6 +89,30 @@ var (
 // rbac-binding-role-exists reads.
 var otherRoles = guardrails.OtherData{Key: "roles", ResourceTypes: roleTypes}
 
+// otherClusterRoleBindings are the ClusterRoleBindings on a ClusterRole's cluster, which
+// rbac-secrets-cluster-wide reads.
+var otherClusterRoleBindings = guardrails.OtherData{Key: "clusterRoleBindings",
+	ResourceTypes: []string{"rbac.authorization.k8s.io/v1/ClusterRoleBinding"}}
+
+// celSecretsClusterWide fails each rule of a ClusterRole that can read every Secret it reaches --
+// get, list or watch, or every verb, on Secrets or every resource of the core API group, with no
+// resourceNames -- when a ClusterRoleBinding grants the role, which makes what it reaches every
+// namespace. Bound only by RoleBindings, it reaches the Secrets of their namespaces, which
+// rbac-secrets-access warns on. The binding is looked for among the Unit's own resources and
+// those on its cluster, so a Unit with no Target is checked against the bindings beside it.
+var celSecretsClusterWide = func() string {
+	bindings := "(resources + " + celrule.Other(otherClusterRoleBindings.Key) + ").filter(b, b.?kind.orValue('') == 'ClusterRoleBinding' && " +
+		"b.?roleRef.?kind.orValue('') == 'ClusterRole' && b.?roleRef.?name.orValue('') == r.metadata.name)"
+	readsEverySecret := "has(r.rules[i].resources) && r.rules[i].resources.exists(x, x in ['secrets', '*']) && " +
+		"has(r.rules[i].apiGroups) && r.rules[i].apiGroups.exists(g, g in ['', '*']) && " +
+		"has(r.rules[i].verbs) && r.rules[i].verbs.exists(v, v in ['*', 'get', 'list', 'watch']) && " +
+		"size(r.rules[i].?resourceNames.orValue([])) == 0"
+	return celrule.When(roleWithRules+" && r.?metadata.?name.orValue('') != '' && size("+bindings+") > 0",
+		"lists.range(size(r.rules)).filter(i, "+readsEverySecret+").map(i, "+
+			celrule.Failure(celrule.Indexed("rules", "i", "resources"), celrule.Some("r.rules[i].resources"),
+				"'rule ' + string(i) + ' can read every Secret in the cluster: ClusterRoleBinding ' + "+bindings+"[0].metadata.name + ' grants it cluster-wide'")+")")
+}()
+
 // celBindingRoleExists fails a binding whose roleRef names no role on its cluster: a Role in the
 // binding's namespace, or a ClusterRole. The roles the API server creates in every cluster count
 // without a manifest. A Unit with no Target is on no known cluster, so it passes.
@@ -161,6 +185,12 @@ var Pack = guardrails.Pack{
 		rbacCheck("CH-0409", "rbac-secrets-access", guardrails.PriorityMedium, "No reading Secrets",
 			"Warns on a rule that can get, list or watch Secrets. A controller that manages Secrets needs it, which is what an exception is for. Fix: narrow the rule to the resourceNames the role needs, or except the role.",
 			celSecretsAccess, roleTypes, "KL:access-to-secrets", "KY:restrict-secret-role-verbs", "CIS:5.1.2", "KS:C-0186"),
+		{Control: "CH-0413", Name: "rbac-secrets-cluster-wide", Rule: "rbac-secrets-cluster-wide", DisplayName: "No reading every Secret in the cluster",
+			Description: "Warns on a ClusterRole rule that can get, list or watch Secrets, or every resource of the core API group, with no resourceNames, when a ClusterRoleBinding grants the role, so its holders can read every Secret in every namespace. It reads the ClusterRoleBindings in the Unit and on the same cluster. Fix: drop Secrets from the rule if nothing reads them; otherwise grant them with a Role and RoleBinding in each namespace that holds them, or name them in resourceNames.",
+			Engine:      guardrails.EngineCEL, Priority: guardrails.PriorityHigh,
+			ResourceTypes: []string{"rbac.authorization.k8s.io/v1/ClusterRole"}, Failures: celSecretsClusterWide,
+			OtherData:   []guardrails.OtherData{otherClusterRoleBindings},
+			Corresponds: []string{"CIS:5.1.2", "KS:C-0186"}},
 		optional(rbacCheck("CH-0410", "rbac-pod-create", guardrails.PriorityLow, "No creating pods",
 			"Warns on a rule that can create pods or the workloads that create them, which lets its holder run as any ServiceAccount of the namespace. Optional: deployment controllers need it. Fix: except the roles that need it.",
 			celPodCreate, roleTypes, "KL:access-to-create-pods", "CIS:5.1.4", "KS:C-0188")),
@@ -193,6 +223,7 @@ policy Space and enforced in each Space that opts into the group:
   rbac-csr-approval                     no approving certificate signing requests
   rbac-endpoints-edit                   no writing Endpoints or EndpointSlices
   rbac-secrets-access                   no reading Secrets
+  rbac-secrets-cluster-wide             no reading every Secret in the cluster
   rbac-binding-role-exists              a binding's role is on the cluster
   rbac-default-service-account-unbound  no roles bound to a default ServiceAccount
   rbac-pod-create                       no creating pods (optional: --check)

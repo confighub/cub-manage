@@ -1,6 +1,6 @@
 ---
 name: rbac-findings
-description: 'Surface Kubernetes RBAC hygiene and risk issues across a ConfigHub fleet with the cub manage rbac CLI: wildcard permissions, privilege-escalation verbs, risky grants (secrets/exec/webhooks/CRDs), cluster-admin bindings, orphaned bindings, and unbound service accounts. Use for "audit our RBAC hygiene", "any wildcard roles?", "who has cluster-admin?", "find privilege escalation", "any orphaned role bindings?", "show RBAC risks in prod". Analysis-only — enforcement is server-side via Triggers/ValidationErrors. Not for inventory/listing (use rbac-audit) or effective-access who-can queries (use rbac-whocan); not for live cluster scanning (use a cluster scanner).'
+description: 'Surface Kubernetes RBAC hygiene and risk issues across a ConfigHub fleet with the cub manage rbac CLI: wildcard permissions, privilege-escalation verbs, risky grants (secrets/exec/webhooks/CRDs), Secrets readable cluster-wide, cluster-admin bindings, orphaned bindings, and unbound service accounts. Use for "audit our RBAC hygiene", "any wildcard roles?", "who has cluster-admin?", "who can read every Secret?", "find privilege escalation", "any orphaned role bindings?", "show RBAC risks in prod". Analysis-only — enforcement is server-side via Triggers/ValidationErrors. Not for inventory/listing (use rbac-audit) or effective-access who-can queries (use rbac-whocan); not for live cluster scanning (use a cluster scanner).'
 phase: verify
 allowed-tools: Bash(cub manage rbac --help) Bash(cub manage rbac * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage rbac findings) Bash(cub manage rbac findings *)
 ---
@@ -19,6 +19,7 @@ ConfigHub stores RBAC as data, so hygiene checks run across every cluster at onc
 |---|---|---|
 | `wildcard-rule` | high | `*` in a role's verbs, resources, or apiGroups |
 | `privilege-escalation-verb` | high | `escalate` / `bind` / `impersonate` |
+| `cluster-wide-secrets` | high | a ClusterRole that can read Secrets (or every core resource), without resourceNames, bound by a ClusterRoleBinding: every Secret in every namespace |
 | `risky-grant` | medium | secrets, `pods/exec`+`pods/attach`, webhook/CRD writes |
 | `cluster-admin-binding` | high (CRB) / medium (RB) | bindings to cluster-admin or an equivalent custom superuser role |
 | `orphaned-binding` | medium | binding whose role does not exist on the cluster (builtins excluded) |
