@@ -94,10 +94,14 @@ type ResourceChange struct {
 	NewRequest string `json:"newRequest"`
 	OldLimit   string `json:"oldLimit,omitempty"`
 	NewLimit   string `json:"newLimit,omitempty"`
+	// Note says why the new limit is not what the request alone would make it.
+	Note string `json:"note,omitempty"`
 }
 
 // Size returns the changes that bring a container's requests to a
-// recommendation, and for each resource left as it is, why.
+// recommendation, and for each resource left as it is, why. A JVM with a
+// maximum heap keeps a memory limit its heap is at most JavaHeapFraction of:
+// usage at normal load says nothing of how far the heap grows.
 func Size(c Container, rec Recommendation, opts SizeOptions) (changes []ResourceChange, kept map[string]string, err error) {
 	recommended := rec.Pick(opts.Use)
 	kept = map[string]string{}
@@ -145,9 +149,23 @@ func Size(c Container, rec Recommendation, opts SizeOptions) (changes []Resource
 			ratio := scalar(r, *oldLim) / scalar(r, *oldReq)
 			ch.NewLimit = format(r, scaled(r, scalar(r, newReq)*ratio))
 		}
+		if heap := javaHeapOf(c); r == "memory" && ch.NewLimit != "" && heap != nil {
+			floor := parseFormatted(r, format(r, scaled(r, JavaMemoryFloor(heap.Value))))
+			if scalar(r, parseFormatted(r, ch.NewLimit)) < scalar(r, floor) {
+				ch.NewLimit = format(r, floor)
+				ch.Note = fmt.Sprintf("limit kept at %s, so the JVM's %s heap (%s) is at most %g%% of it", ch.NewLimit, heap.Raw, heap.Source, JavaHeapFraction*100)
+			}
+		}
 		changes = append(changes, ch)
 	}
 	return changes, kept, nil
+}
+
+func javaHeapOf(c Container) *Setting {
+	if c.Runtime == nil {
+		return nil
+	}
+	return c.Runtime.JavaHeap
 }
 
 // scalar is a quantity in millicores for cpu, and in bytes otherwise.

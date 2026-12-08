@@ -28,6 +28,13 @@
       "prompt": "Only trim CPU requests, and leave some headroom.",
       "expected_output": "Previews `cub manage autoscale rightsize --resources cpu --use upperBound` (scoped as the user says) and commits only after review.",
       "files": []
+    },
+    {
+      "id": 5,
+      "name": "jvm-heap",
+      "prompt": "Rightsize the shop in prod-eu-1. The ad service is Java.",
+      "expected_output": "Previews `rightsize` scoped to the cluster, points out the note that the ad service's memory limit was kept at least a third above its -Xmx heap rather than cut with the request, and the suggestion to size the heap with -XX:MaxRAMPercentage; does not lower the limit by hand below the heap. Commits only after the user agrees.",
+      "files": []
     }
   ]
 }

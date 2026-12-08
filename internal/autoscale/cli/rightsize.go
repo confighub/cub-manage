@@ -10,6 +10,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strings"
 	"text/tabwriter"
@@ -49,6 +50,19 @@ type rightsizeRow struct {
 	autoscale.ResourceChange
 }
 
+// runtimeRow is a runtime setting of a container brought in step with its new
+// limits, or, with no New, one to look at.
+type runtimeRow struct {
+	Cluster      string `json:"cluster"`
+	Namespace    string `json:"namespace,omitempty"`
+	WorkloadKind string `json:"workloadKind"`
+	Workload     string `json:"workload"`
+	Space        string `json:"space"`
+	Unit         string `json:"unit"`
+	Guarded      bool   `json:"guarded,omitempty"`
+	autoscale.RuntimeChange
+}
+
 // rightsizeSkip is a VerticalPodAutoscaler, container or resource left as it is,
 // and why.
 type rightsizeSkip struct {
@@ -62,6 +76,7 @@ type rightsizeSkip struct {
 
 type rightsizeReport struct {
 	Changes []rightsizeRow  `json:"changes"`
+	Runtime []runtimeRow    `json:"runtime,omitempty"`
 	Skipped []rightsizeSkip `json:"skipped,omitempty"`
 	// OutOfScope counts the observed VPAs declared by Units the filter leaves out.
 	OutOfScope int           `json:"outOfScope,omitempty"`
@@ -77,6 +92,7 @@ type unitEdit struct {
 	unit    string
 	variant bool
 	rows    []rightsizeRow
+	runtime []runtimeRow
 }
 
 func newRightsizeCmd() *cobra.Command {
@@ -108,6 +124,16 @@ given none; --limit-factor sets every limit to the request times the factor
 instead. --resources narrows the change to cpu or memory. A container the
 workload's configuration does not have, such as one injected on the cluster, is
 skipped.
+
+A process told its own size does not follow its limits, so rightsize reads
+what each container's process is told, from its environment and command line.
+A JVM with a maximum heap (-Xmx or -XX:MaxHeapSize, in JAVA_TOOL_OPTIONS,
+JDK_JAVA_OPTIONS, JAVA_OPTS or the command line) keeps a memory limit its heap
+is at most 75% of, since usage at normal load says nothing of how far the heap
+grows; the heap itself is reported, not changed. A GOMEMLIMIT keeps its ratio to
+the memory limit (90% if it had none), and a GOMAXPROCS that was the CPU limit
+rounded up stays so. Settings in an environment variable set from a ConfigMap
+or Secret are not seen.
 
 Each Unit's changes are one Revision. In a Unit with an upstream, such as a
 variant's, the new values are guarded with Override=Upstream, so a promotion
@@ -296,6 +322,16 @@ func planRightsize(ctx context.Context, client *cubapi.Client, snap *snapshot.Sn
 				e.rows = append(e.rows, row)
 				rep.Changes = append(rep.Changes, row)
 			}
+			for _, rc := range autoscale.RuntimeChanges(ct, changes) {
+				row := runtimeRow{
+					Cluster: c.Cluster, Namespace: w.Namespace, WorkloadKind: w.Kind, Workload: w.Name,
+					Space: w.Origin.Space, Unit: w.Origin.UnitSlug, Guarded: e.variant && rc.New != "", RuntimeChange: rc,
+				}
+				if rc.New != "" {
+					e.runtime = append(e.runtime, row)
+				}
+				rep.Runtime = append(rep.Runtime, row)
+			}
 		}
 	}
 	sort.SliceStable(rep.Changes, func(i, j int) bool {
@@ -324,6 +360,11 @@ func (e *unitEdit) expression() string {
 		if r.NewLimit != "" {
 			parts = append(parts, fmt.Sprintf(`(%s.limits.%s) = %q`, container, r.Resource, r.NewLimit))
 		}
+	}
+	for _, r := range e.runtime {
+		sel := fmt.Sprintf(`select(.kind == %q and .metadata.name == %q)`, r.WorkloadKind, r.Workload)
+		parts = append(parts, fmt.Sprintf(`(%s | .spec.template.spec.containers[] | select(.name == %q) | .env[] | select(.name == %q) | .value) = %q`,
+			sel, r.Container, r.Setting, r.New))
 	}
 	return strings.Join(parts, " | ")
 }
@@ -354,6 +395,26 @@ func printRightsizeReport(w io.Writer, rep *rightsizeReport) {
 				r.Container, r.Resource, fromTo(r.OldRequest, r.NewRequest), fromTo(r.OldLimit, r.NewLimit), unit)
 		}
 		_ = tw.Flush()
+		fmt.Fprintln(w)
+		for _, r := range rep.Changes {
+			if r.Note != "" {
+				fmt.Fprintf(w, "%s %s/%s container %s memory: %s\n", r.Cluster, kit.Dash(r.Namespace), r.Workload, r.Container, r.Note)
+			}
+		}
+		if slices.ContainsFunc(rep.Changes, func(r rightsizeRow) bool { return r.Note != "" }) {
+			fmt.Fprintln(w)
+		}
+	}
+	if len(rep.Runtime) > 0 {
+		fmt.Fprintln(w, "Runtime settings:")
+		for _, r := range rep.Runtime {
+			what := fmt.Sprintf("%s %s/%s container %s %s (%s)", r.Cluster, kit.Dash(r.Namespace), r.Workload, r.Container, r.Old, r.Source)
+			if r.New != "" {
+				fmt.Fprintf(w, "  %s → %s=%s\n", what, r.Setting, r.New)
+			} else {
+				fmt.Fprintf(w, "  %s: %s\n", what, r.Note)
+			}
+		}
 		fmt.Fprintln(w)
 	}
 	if len(rep.Skipped) > 0 {

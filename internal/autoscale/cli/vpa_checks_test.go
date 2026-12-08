@@ -68,3 +68,43 @@ func TestAutoscaleVPACoverage(t *testing.T) {
 	// Not checked on no known cluster.
 	celruletest.Expect(t, celruletest.EvalCheckOther(t, map[string]any{}, nil, nil, check, webYAML))
 }
+
+func TestAutoscaleRuntimeMemory(t *testing.T) {
+	check := celruletest.Check(t, Pack, "autoscale-runtime-memory")
+	if !check.Optional {
+		t.Error("autoscale-runtime-memory is installed only when asked for")
+	}
+	with := func(container string) string {
+		return "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: ads\n  namespace: shop\nspec:\n  template:\n    spec:\n      containers:\n" + container
+	}
+	const path = "spec.template.spec.containers.?name=server.resources.limits.memory"
+	jvm := func(limit, opts string) string {
+		return with("        - name: server\n          env:\n            - {name: JAVA_TOOL_OPTIONS, value: '" + opts + "'}\n" +
+			"          resources: {limits: {memory: " + limit + "}}\n")
+	}
+	// A 384m heap needs a 512Mi limit.
+	result := celruletest.EvalCheck(t, check, jvm("500Mi", "-Xms64m -Xmx384m"))
+	celruletest.Expect(t, result, path)
+	celruletest.ExpectResource(t, result, "shop/ads", "apps/v1/Deployment")
+	celruletest.Expect(t, celruletest.EvalCheck(t, check, jvm("512Mi", "-Xms64m -Xmx384m")))
+	celruletest.Expect(t, celruletest.EvalCheck(t, check, jvm("1G", "-Xmx1g")), path)
+	celruletest.Expect(t, celruletest.EvalCheck(t, check, jvm("1.5Gi", "-XX:MaxHeapSize=1G")))
+	// The command line comes after JAVA_TOOL_OPTIONS, and its heap is the one the JVM gets.
+	celruletest.Expect(t, celruletest.EvalCheck(t, check, with("        - name: server\n          env:\n            - {name: JAVA_TOOL_OPTIONS, value: '-Xmx2g'}\n"+
+		"          args: ['-Xmx256m', '-jar', 'ads.jar']\n          resources: {limits: {memory: 512Mi}}\n")))
+	// No heap, so the JVM sizes it from the limit; no limit, or one in a form not parsed.
+	celruletest.Expect(t, celruletest.EvalCheck(t, check, jvm("256Mi", "-XX:MaxRAMPercentage=75")))
+	celruletest.Expect(t, celruletest.EvalCheck(t, check, with("        - name: server\n          env:\n            - {name: JAVA_TOOL_OPTIONS, value: '-Xmx2g'}\n")))
+	celruletest.Expect(t, celruletest.EvalCheck(t, check, jvm("'1e9'", "-Xmx2g")))
+	// A limit written as a number of bytes.
+	celruletest.Expect(t, celruletest.EvalCheck(t, check, jvm("1e9", "-Xmx2g")), path)
+
+	goApp := func(limit, memLimit string) string {
+		return with("        - name: server\n          env:\n            - {name: GOMEMLIMIT, value: '" + memLimit + "'}\n" +
+			"          resources: {limits: {memory: " + limit + "}}\n")
+	}
+	celruletest.Expect(t, celruletest.EvalCheck(t, check, goApp("256Mi", "300MiB")), path)
+	celruletest.Expect(t, celruletest.EvalCheck(t, check, goApp("256Mi", "230MiB")))
+	celruletest.Expect(t, celruletest.EvalCheck(t, check, goApp("256Mi", "off")))
+	celruletest.Expect(t, celruletest.EvalCheck(t, check, goApp("268435456", "268435457")), path)
+}

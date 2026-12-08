@@ -15,6 +15,7 @@ Set containers' requests from what their VerticalPodAutoscalers recommend — us
   - `--tolerance 10` (percent, the default) leaves a request close to the recommendation as it is, so small drifts do not each make a change.
   - A **limit keeps its ratio to its request**, as the VPA itself does; a container with no limit gets none; `--limit-factor F` sets every limit to request × F instead.
   - Values round **up** to whole millicores and whole Mi, so a request never falls below the recommendation.
+  - **Runtimes told their own size** are read from each container's env and command line, since they do not follow the limits. A JVM with `-Xmx` or `-XX:MaxHeapSize` (in `JAVA_TOOL_OPTIONS`, `JDK_JAVA_OPTIONS`, `JAVA_OPTS` or the command line) keeps a memory limit its heap is at most 75% of, because usage at normal load says nothing of how far the heap grows; the heap itself is reported, not changed (it suggests `-XX:MaxRAMPercentage=75`). `GOMEMLIMIT` keeps its ratio to the memory limit (90% if it had none), and a `GOMAXPROCS` that was the CPU limit rounded up stays so; both are rewritten in the same Revision. A variable set from a ConfigMap or Secret is not seen.
 - Each workload Unit's changes are **one Revision**. In a Unit with an upstream (a variant's), the new values are guarded `Override=Upstream`, so a later promotion from the base does not overwrite them — the base's change to those fields is reported as a withheld conflict instead. `--guard` records other reasons.
 
 It edits Units but does not publish them — rolling out is `cub release publish <space>`.
@@ -57,7 +58,7 @@ If `rightsize` reports nothing to change and no VPAs, check step 3: `cub unit li
    cub manage autoscale rightsize --environment prod -o table
    ```
    The table shows each container's request and limit, before → after, and the Unit, marked `(guarded)` when it is a variant's. "Left as they are" lists what was skipped and why: within the tolerance, no recommendation yet, a container the configuration does not have (one injected on the cluster, such as a service-mesh proxy), or a VPA whose target is not in the configuration.
-2. **Review** the changes with the user. Look hard at large cuts to memory requests: memory is not compressible, and a request below what a container needs at its peak gets it evicted or OOM-killed under pressure. `--use upperBound` or `--resources cpu` are the cautious choices.
+2. **Review** the changes with the user. Look hard at large cuts to memory requests: memory is not compressible, and a request below what a container needs at its peak gets it evicted or OOM-killed under pressure. `--use upperBound` or `--resources cpu` are the cautious choices. Read the notes under the table and the **Runtime settings** section: a memory limit kept up for a JVM heap, and `GOMEMLIMIT`/`GOMAXPROCS` brought in step, or a `GOMAXPROCS` left as it is because it was chosen rather than following the limit. A workload an HPA scales on CPU or memory utilization measures it against the request, so lowering that request makes it scale out: leave that resource out with `--resources`, or scope the workload out.
 3. **Commit** with `--commit --change-desc` (summary + the user's request).
 4. **Verify**: running `rightsize` again reports 0 requests to change for that scope.
 5. **Roll out** separately — hand off to **release-publish**.
@@ -74,4 +75,4 @@ Allowed: `rightsize` (dry-run by default; `--commit` with `--change-desc`), the 
 ## References
 
 - `cub manage autoscale rightsize --help`, `… ensure-vpa --help`.
-- Companion skills: **autoscale-edit**, **autoscale-findings**, **autoscale-guardrails** (`autoscale-vpa-coverage`), **release-publish**, **promote-release**.
+- Companion skills: **autoscale-edit**, **autoscale-findings**, **autoscale-guardrails** (`autoscale-vpa-coverage`, `autoscale-runtime-memory`), **release-publish**, **promote-release**.

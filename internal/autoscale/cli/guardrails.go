@@ -52,6 +52,7 @@ var Pack = guardrails.Pack{
 		autoscaleTarget,
 		vpaHPAConflict,
 		vpaCoverage,
+		runtimeMemory,
 	},
 }
 
@@ -76,6 +77,9 @@ policy Space and enforced in each Space that opts into the group:
                           same resource
   autoscale-vpa-coverage  a Deployment or StatefulSet has a VerticalPodAutoscaler
                           (optional: install it with --check)
+  autoscale-runtime-memory
+                          a JVM heap or GOMEMLIMIT fits the container's memory
+                          limit (optional: install it with --check)
 
 The rules are created with Warn=true (advisory ValidationWarnings, never blocking).
 Promote one to blocking once its warnings are worked down with:

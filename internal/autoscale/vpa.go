@@ -48,6 +48,9 @@ type Container struct {
 	Name     string            `json:"name"`
 	Requests map[string]string `json:"requests,omitempty"`
 	Limits   map[string]string `json:"limits,omitempty"`
+	// Runtime is what the container's process is told of its own memory and CPU,
+	// when anything is.
+	Runtime *Runtime `json:"runtime,omitempty"`
 }
 
 func parseVPA(name, namespace string, spec map[string]any, origin ResourceOrigin) *VPAEntity {
@@ -98,6 +101,7 @@ func parseContainers(template map[string]any) []Container {
 			Name:     name,
 			Requests: quantityMap(resources["requests"]),
 			Limits:   quantityMap(resources["limits"]),
+			Runtime:  parseRuntime(cr),
 		})
 	}
 	return out
