@@ -1,14 +1,19 @@
 ---
 name: autoscale-edit
-description: 'Set Kubernetes autoscaling as config-as-data with the cub manage autoscale CLI — edit a HorizontalPodAutoscaler''s min/max replicas and cpu/memory targets, convert an HPA to a KEDA ScaledObject, and apply reusable autoscaling profiles to one Unit or across a whole selector. Use for "raise the HPA max to 20", "set cpu target to 60%", "convert this HPA to KEDA", "make every prod HPA scale out earlier", "apply the hpa-range profile". Dry-run by default; requires --commit --change-desc. Not for read-only checks (use autoscale-audit / autoscale-findings), enforcement Triggers (use autoscale-guardrails), or propagating a change to downstream variants (use promote-release).'
+description: 'Set Kubernetes autoscaling as config-as-data with the cub manage autoscale CLI — add a VerticalPodAutoscaler, HorizontalPodAutoscaler or KEDA ScaledObject to a workload, edit an HPA''s min/max replicas and cpu/memory targets or a VPA''s update mode and bounds, convert an HPA to a KEDA ScaledObject, and apply reusable autoscaling profiles to one Unit or across a whole selector. Use for "add a VPA to web", "autoscale web between 2 and 10 replicas", "raise the HPA max to 20", "set cpu target to 60%", "stop the VPA evicting pods", "convert this HPA to KEDA", "make every prod HPA scale out earlier", "apply the hpa-range profile". Setting requests from VPA recommendations is autoscale-rightsize. Dry-run by default; requires --commit --change-desc. Not for read-only checks (use autoscale-audit / autoscale-findings), enforcement Triggers (use autoscale-guardrails), or propagating a change to downstream variants (use promote-release).'
 phase: act
-allowed-tools: Bash(cub manage autoscale --help) Bash(cub manage autoscale * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage autoscale list *) Bash(cub manage autoscale findings *) Bash(cub manage autoscale set-hpa *) Bash(cub manage autoscale convert-keda *) Bash(cub manage profile) Bash(cub manage profile *) Bash(cub manage autoscale fleet-edit *)
+allowed-tools: Bash(cub manage autoscale --help) Bash(cub manage autoscale * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage autoscale list *) Bash(cub manage autoscale findings *) Bash(cub manage autoscale ensure-vpa *) Bash(cub manage autoscale ensure-hpa *) Bash(cub manage autoscale ensure-scaledobject *) Bash(cub manage autoscale set-hpa *) Bash(cub manage autoscale set-vpa *) Bash(cub manage autoscale convert-keda *) Bash(cub manage profile) Bash(cub manage profile *) Bash(cub manage autoscale fleet-edit *)
 ---
 
 # autoscale-edit
 
-Set how workloads autoscale — as data, dry-run by default. One HPA, an HPA→KEDA conversion, or a profile across a `--where` selector.
+Set how workloads autoscale — as data, dry-run by default. A new autoscaler for a workload, one HPA or VPA, an HPA→KEDA conversion, or a profile across a `--where` selector.
 
+- **`ensure-vpa <space>/<unit> [--mode Off] [--min-cpu Q] [--min-memory Q] [--max-cpu Q] [--max-memory Q] [--controlled-resources cpu,memory]`** — make a VerticalPodAutoscaler Unit, `<workload>-vpa`, beside the workload's. Its update mode is **Off** unless `--mode` says otherwise: it only recommends, and **autoscale-rightsize** writes the recommendations into the configuration as reviewed changes. In any other mode the VPA changes pods' requests on the cluster, which the next apply of the workload undoes.
+- **`ensure-hpa <space>/<unit> --max N [--min 2] [--cpu 70] [--memory PCT]`** — make a HorizontalPodAutoscaler Unit, `<workload>-hpa`.
+- **`ensure-scaledobject <space>/<unit> --max N [--min 1] [--cpu 70] [--memory PCT]`** — make a KEDA ScaledObject Unit, `<workload>-scaledobject`, with cpu/memory triggers; add event triggers to it afterwards.
+- The three `ensure-*` commands create the Unit or bring it up to date (running one again changes nothing), in the workload's Space — a base's, to reach its variants by promotion. `--workload` names the workload when the Unit holds several. A workload that sets `spec.replicas` has its scale reset by each apply; the HPA/ScaledObject commands say so.
+- **`set-vpa <space>/<unit> [--mode M] [--min-cpu Q] … [--controlled-resources …]`** — edit a VPA's update mode and the bounds of its `*` container policy (added if missing).
 - **`set-hpa <space>/<unit> [--min N] [--max N] [--cpu PCT] [--memory PCT]`** — edit an HPA's replica bounds and/or cpu/memory utilization targets.
 - **`convert-keda <space>/<unit>`** — rewrite an HPA as an equivalent KEDA ScaledObject (preserves min/max and cpu/memory metrics). Runs the `convert-hpa-to-keda` function in an **embedded executor in-process** — no server-side function — and reports like every other write: the dry run shows the HPA deleted and the ScaledObject added; a Unit with no HPA is reported unchanged.
 - **`cub manage profile install | list | apply`** — the autoscaling profile library (stored Invocations): `hpa-conservative` (cpu 60%), `hpa-aggressive` (cpu 85%), and parameterized `hpa-range` (`--param min=… --param max=…`).
@@ -22,6 +27,9 @@ All **edit Units but do not publish them** — rolling out is a separate `cub re
 
 ## When to use
 
+- "Add a VPA to web." → `ensure-vpa web-base/web` (Off: recommends only).
+- "Autoscale web between 2 and 10 replicas on cpu." → `ensure-hpa web-base/web --max 10`.
+- "Stop the VPA changing pods' requests." / "It fights the HPA." → `set-vpa <space>/<unit>-vpa --mode Off`.
 - "Raise web's HPA to 3–20 and cpu 60%." → `set-hpa web-prod/web --min 3 --max 20 --cpu 60`.
 - "Convert this HPA to KEDA." → `convert-keda <space>/<unit>`.
 - "Set every prod HPA to scale out earlier." → `fleet-edit --profile hpa-conservative --environment prod`.
@@ -30,6 +38,7 @@ All **edit Units but do not publish them** — rolling out is a separate `cub re
 ## Do not load for
 
 - Read-only checks — use **autoscale-audit** / **autoscale-findings**.
+- Setting containers' requests from VPA recommendations — use **autoscale-rightsize**.
 - Enforcement Triggers (a pinned-autoscaler warning, schema validation) — use **autoscale-guardrails**.
 - Publishing the Space's Release — that is `cub release publish <space>`.
 
@@ -44,6 +53,7 @@ All **edit Units but do not publish them** — rolling out is a separate `cub re
 1. **See the gap**: `cub manage autoscale findings` / `cub manage autoscale list`.
 2. **Preview** (dry-run — the default):
    ```bash
+   cub manage autoscale ensure-vpa web-base/web --max-memory 4Gi
    cub manage autoscale set-hpa web-prod/web --min 3 --max 20 --cpu 60
    cub manage autoscale convert-keda web-prod/web
    cub manage autoscale fleet-edit --profile hpa-conservative --environment prod
@@ -55,6 +65,7 @@ All **edit Units but do not publish them** — rolling out is a separate `cub re
 ## Safety
 
 - Don't pin an autoscaler: keep `min < max`. `set-hpa` rejects `--min > --max`.
+- Keep a VPA in **Off** beside an HPA or ScaledObject that scales on cpu or memory: otherwise the VPA raises requests, utilization falls, and the HPA scales in (`vpa-hpa-conflict`). A VPA needs the VPA recommender on the cluster.
 - `convert-keda` only translates cpu/memory Resource metrics; Pods/Object/External metrics aren't converted (KEDA needs a matching scaler) — review the dry-run diff.
 - Scope `fleet-edit` narrowly (dry-run shows the count) before a fleet-wide commit.
 
@@ -65,9 +76,9 @@ All **edit Units but do not publish them** — rolling out is a separate `cub re
 
 ## Tool boundary
 
-Allowed: `set-hpa`, `convert-keda`, `cub manage profile`, `fleet-edit` (dry-run by default; `--commit` passes `--change-desc`), and the read commands. Not allowed: bypassing gates, `kubectl` mutations, publishing a Release.
+Allowed: `ensure-vpa`, `ensure-hpa`, `ensure-scaledobject`, `set-hpa`, `set-vpa`, `convert-keda`, `cub manage profile`, `fleet-edit` (dry-run by default; `--commit` passes `--change-desc`), and the read commands. Not allowed: bypassing gates, `kubectl` mutations, publishing a Release.
 
 ## References
 
-- `cub manage autoscale set-hpa --help`, `… convert-keda --help`, `… profile --help`, `… fleet-edit --help`.
-- Companion skills: **autoscale-audit**, **autoscale-findings**, **autoscale-guardrails**, `promote-release`, `triggers-and-applygates`, `release-publish`.
+- `cub manage autoscale ensure-vpa --help`, `… set-vpa --help`, `… ensure-hpa --help`, `cub manage autoscale set-hpa --help`, `… convert-keda --help`, `… profile --help`, `… fleet-edit --help`.
+- Companion skills: **autoscale-rightsize**, **autoscale-audit**, **autoscale-findings**, **autoscale-guardrails**, `promote-release`, `triggers-and-applygates`, `release-publish`.

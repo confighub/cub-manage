@@ -178,7 +178,43 @@ Carrying that change on to the Spaces cloned from a base is variant
 promotion, which lives in `cub` and the **promote-release** skill rather than in
 this tool.
 
-## 7. Enforce with guardrails
+## 7. Rightsize from VerticalPodAutoscaler recommendations
+
+`ensure-vpa` adds a VerticalPodAutoscaler for a workload, in update mode `Off`:
+it only recommends, and the requests stay ConfigHub's to set. Add it where the
+workload is defined, a base, and promote it to the variants:
+
+```console
+$ cub manage autoscale ensure-vpa vpabase/web --commit --change-desc "add a VPA" -o table
+```
+
+With the VPA recommender on each cluster, and k8sbot observing
+`VerticalPodAutoscaler` `status.recommendation` into an observed Space per
+cluster, `rightsize` sets each container's requests to the recommendation. A
+limit keeps its ratio to its request; a request within `--tolerance` (10%) is
+left as it is; a container the configuration does not have is skipped:
+
+```console
+$ cub manage autoscale rightsize --where "Space.Slug = 'vpa-prod'" -o table
+CLUSTER  NAMESPACE  WORKLOAD        CONTAINER  RESOURCE  REQUEST        LIMIT        UNIT
+prod-1   shop       Deployment/web  app        cpu       500m → 163m    1 → 326m     vpa-prod/web (guarded)
+prod-1   shop       Deployment/web  app        memory    512Mi → 260Mi  1Gi → 520Mi  vpa-prod/web (guarded)
+prod-1   shop       Deployment/web  sidecar    cpu       100m → 11m     -            vpa-prod/web (guarded)
+
+Left as they are:
+  prod-1 shop/web-vpa container sidecar memory: request 64Mi is within 10% of 58Mi
+  prod-1 shop/web-vpa container istio-proxy: Deployment web's configuration has no such container
+
+3 request(s) to change
+```
+
+`vpa-prod/web` is a variant, so the new requests are guarded `Override=Upstream`:
+a later change to them in the base is withheld from it, as a conflict, rather
+than overwriting the cluster's own size. A VPA in any mode but `Off` beside an
+HPA scaling on cpu or memory makes the two chase each other; `findings` reports
+it as `vpa-hpa-conflict`.
+
+## 8. Enforce with guardrails
 
 `guardrails install` stands up a `Warn=true` Trigger in the `common`
 Space, labeled `Pack: autoscale`, and adds the `autoscale` group to each
@@ -194,7 +230,10 @@ Applied — guardrail group "autoscale" in policy Space "common"
   ...
 ```
 
-`autoscale-not-pinned` (`vet-cel`) flags any HPA/ScaledObject with `min == max`.
+`autoscale-not-pinned` (`vet-cel`) flags any HPA/ScaledObject with `min == max`;
+`autoscale-vpa-hpa-conflict` a VPA that fights an HPA. The optional
+`autoscale-vpa-coverage`, installed with `--check autoscale-vpa-coverage`, flags
+a Deployment or StatefulSet that no VPA on its cluster sizes.
 
 Schema validation is not autoscaling's: the tool-level `basic` group's
 `validate` rule (`vet-schemas`) validates every mutation against the

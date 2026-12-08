@@ -21,12 +21,14 @@ func InvocationName() string { return kit.InvocationName(Domain) }
 func NewCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   Domain,
-		Short: "Autoscaling: HorizontalPodAutoscalers and KEDA ScaledObjects",
-		Long: `autoscale manages Kubernetes autoscaling -- HorizontalPodAutoscalers and KEDA
-ScaledObjects -- across the fleet: inventory, findings (including a
-PodDisruptionBudget that blocks every eviction at an autoscaler's minimum
-scale), edits to an HPA's bounds and targets, and converting an HPA to a KEDA
-ScaledObject.
+		Short: "Autoscaling: HorizontalPodAutoscalers, KEDA ScaledObjects and VerticalPodAutoscalers",
+		Long: `autoscale manages Kubernetes autoscaling -- HorizontalPodAutoscalers, KEDA
+ScaledObjects and VerticalPodAutoscalers -- across the fleet: inventory, findings
+(including a PodDisruptionBudget that blocks every eviction at an autoscaler's
+minimum scale, and a VPA and an HPA that chase each other), making an autoscaler
+for a workload, edits to an HPA's or VPA's bounds, converting an HPA to a KEDA
+ScaledObject, and rightsizing containers' requests from their VPAs'
+recommendations.
 
 'convert-keda' runs the convert-hpa-to-keda function in-process rather than on
 the server. Authoring the PodDisruptionBudget itself is 'cub manage workload
@@ -41,7 +43,12 @@ ensure-pdb'.
 		newFindingsCmd(),
 	)
 	kit.AddWriteCommands(cmd,
+		newEnsureVPACmd(),
+		newEnsureHPACmd(),
+		newEnsureScaledObjectCmd(),
 		newSetHPACmd(),
+		newSetVPACmd(),
+		newRightsizeCmd(),
 		newConvertCmd(),
 		newFleetEditCmd(),
 		newGuardrailsCmd(),

@@ -1,13 +1,13 @@
 ---
 name: autoscale-audit
-description: 'Inventory and report Kubernetes autoscaling stored in ConfigHub across a fleet with the cub manage autoscale CLI — HorizontalPodAutoscalers and KEDA ScaledObjects: each one''s scale target, min/max replicas, and whether it is pinned (min == max). Use for "what autoscalers do we have?", "list our HPAs / ScaledObjects", "which workloads are autoscaled?", "per-cluster autoscaler counts", "is autoscaler X pinned?". Not for autoscaling findings/anti-patterns (use autoscale-findings), edits or HPA→KEDA conversion (use autoscale-edit), or live cluster state (use kubectl); analysis is over ConfigHub-managed Units only.'
+description: 'Inventory and report Kubernetes autoscaling stored in ConfigHub across a fleet with the cub manage autoscale CLI — HorizontalPodAutoscalers, KEDA ScaledObjects and VerticalPodAutoscalers: each one''s target, an HPA''s or ScaledObject''s min/max replicas and whether it is pinned (min == max), and a VPA''s update mode. Use for "what autoscalers do we have?", "list our HPAs / ScaledObjects / VPAs", "which VPAs only recommend?", "which workloads are autoscaled?", "per-cluster autoscaler counts", "is autoscaler X pinned?". Not for autoscaling findings/anti-patterns (use autoscale-findings), edits or HPA→KEDA conversion (use autoscale-edit), or live cluster state (use kubectl); analysis is over ConfigHub-managed Units only.'
 phase: verify
 allowed-tools: Bash(cub manage autoscale --help) Bash(cub manage autoscale * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage autoscale snapshot) Bash(cub manage autoscale snapshot *) Bash(cub manage autoscale list) Bash(cub manage autoscale list *)
 ---
 
 # autoscale-audit
 
-Report the autoscaling ConfigHub holds — HorizontalPodAutoscalers and KEDA ScaledObjects — across the fleet. Read-only.
+Report the autoscaling ConfigHub holds — HorizontalPodAutoscalers, KEDA ScaledObjects and VerticalPodAutoscalers — across the fleet. Read-only.
 
 ## Why this matters
 
@@ -20,6 +20,7 @@ Report the autoscaling ConfigHub holds — HorizontalPodAutoscalers and KEDA Sca
 - "Which workloads are autoscaled / not?" → `snapshot` (AUTOSCALED vs WORKLOADS).
 - "Per-cluster autoscaler counts." → `snapshot`.
 - "Is autoscaler X pinned?" → `list` (PINNED column).
+- "Which VPAs change pods' requests, and which only recommend?" → `list --kind VerticalPodAutoscaler` (MODE column: `Off` only recommends).
 
 ## Do not load for
 
@@ -33,8 +34,8 @@ Report the autoscaling ConfigHub holds — HorizontalPodAutoscalers and KEDA Sca
 
 ## The toolkit
 
-- `cub manage autoscale snapshot -o table` — per-cluster HPA / ScaledObject / workload / autoscaled / PDB counts.
-- `cub manage autoscale list -o table` — per-autoscaler kind, scale target, min/max, and whether it's pinned (`--kind HorizontalPodAutoscaler|ScaledObject`, `--cluster`, `--namespace`). JSON is an array of rows (`cluster`, `kind`, `name`, `namespace`, `space`, `unit`, plus `targetKind`, `targetName`, `min`, `max`, `pinned`).
+- `cub manage autoscale snapshot -o table` — per-cluster HPA / ScaledObject / VPA / workload / autoscaled / PDB counts (autoscaled counts workloads an HPA or ScaledObject scales).
+- `cub manage autoscale list -o table` — per-autoscaler kind, target, min/max, whether it's pinned, and a VPA's update mode (`--kind HorizontalPodAutoscaler|ScaledObject|VerticalPodAutoscaler`, `--cluster`, `--namespace`). JSON is an array of rows (`cluster`, `kind`, `name`, `namespace`, `space`, `unit`, plus `targetKind`, `targetName`, `min`, `max`, `pinned`, `updateMode`).
 
 ### Scoping
 

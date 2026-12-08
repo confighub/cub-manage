@@ -60,7 +60,9 @@ type Autoscaler struct {
 	TargetName string         `json:"targetName"`
 	Min        *int64         `json:"min,omitempty"`
 	Max        *int64         `json:"max,omitempty"`
-	Origin     ResourceOrigin `json:"origin"`
+	// ResourceMetrics are the container resources (cpu, memory) it scales on.
+	ResourceMetrics []string       `json:"resourceMetrics,omitempty"`
+	Origin          ResourceOrigin `json:"origin"`
 }
 
 // Pinned reports whether the autoscaler can't actually scale (min == max, both set).
@@ -76,7 +78,9 @@ type WorkloadEntity struct {
 	Namespace string            `json:"namespace"`
 	Replicas  *int64            `json:"replicas,omitempty"`
 	PodLabels map[string]string `json:"podLabels,omitempty"`
-	Origin    ResourceOrigin    `json:"origin"`
+	// Containers are the pod template's containers, with their resources.
+	Containers []Container    `json:"containers,omitempty"`
+	Origin     ResourceOrigin `json:"origin"`
 }
 
 // PDBEntity is a parsed policy/v1 PodDisruptionBudget.
@@ -94,6 +98,7 @@ type ClusterAutoscale struct {
 	Autoscalers []*Autoscaler     `json:"autoscalers"`
 	Workloads   []*WorkloadEntity `json:"workloads"`
 	PDBs        []*PDBEntity      `json:"pdbs"`
+	VPAs        []*VPAEntity      `json:"vpas"`
 }
 
 // scalableKinds are the workload kinds that can be autoscaled by an HPA/ScaledObject.
@@ -138,7 +143,8 @@ func BuildFleet(resources []FleetResource) map[string]*ClusterAutoscale {
 				Kind: KindHPA, Name: name, Namespace: namespace,
 				TargetKind: tKind, TargetName: tName,
 				Min: intPtr(spec["minReplicas"]), Max: intPtr(spec["maxReplicas"]),
-				Origin: fr.Origin,
+				ResourceMetrics: hpaResourceMetrics(spec),
+				Origin:          fr.Origin,
 			})
 		case kind == "ScaledObject" && strings.HasPrefix(apiVersion, "keda.sh/"):
 			ref, _ := asRecord(spec["scaleTargetRef"])
@@ -148,7 +154,8 @@ func BuildFleet(resources []FleetResource) map[string]*ClusterAutoscale {
 				Kind: KindScaledObject, Name: name, Namespace: namespace,
 				TargetKind: tKind, TargetName: tName,
 				Min: intPtr(spec["minReplicaCount"]), Max: intPtr(spec["maxReplicaCount"]),
-				Origin: fr.Origin,
+				ResourceMetrics: scaledObjectResourceMetrics(spec),
+				Origin:          fr.Origin,
 			})
 		case scalableKinds[kind]:
 			w := &WorkloadEntity{Kind: kind, Name: name, Namespace: namespace, Replicas: intPtr(spec["replicas"]), Origin: fr.Origin}
@@ -156,8 +163,11 @@ func BuildFleet(resources []FleetResource) map[string]*ClusterAutoscale {
 				if md, ok := asRecord(tmpl["metadata"]); ok {
 					w.PodLabels = asStringMap(md["labels"])
 				}
+				w.Containers = parseContainers(tmpl)
 			}
 			c.Workloads = append(c.Workloads, w)
+		case kind == KindVPA && strings.HasPrefix(apiVersion, "autoscaling.k8s.io/"):
+			c.VPAs = append(c.VPAs, parseVPA(name, namespace, spec, fr.Origin))
 		case kind == "PodDisruptionBudget" && strings.HasPrefix(apiVersion, "policy/"):
 			c.PDBs = append(c.PDBs, &PDBEntity{
 				Name: name, Namespace: namespace,

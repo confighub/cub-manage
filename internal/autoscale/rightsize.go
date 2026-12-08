@@ -1,0 +1,221 @@
+// Copyright (C) ConfigHub, Inc.
+// SPDX-License-Identifier: MIT
+
+package autoscale
+
+import (
+	"fmt"
+	"math"
+	"sort"
+
+	"k8s.io/apimachinery/pkg/api/resource"
+	"sigs.k8s.io/yaml"
+)
+
+// Recommendation is a VerticalPodAutoscaler's recommendation for one container,
+// from status.recommendation.containerRecommendations.
+type Recommendation struct {
+	Container      string            `json:"containerName"`
+	Target         map[string]string `json:"target,omitempty"`
+	LowerBound     map[string]string `json:"lowerBound,omitempty"`
+	UpperBound     map[string]string `json:"upperBound,omitempty"`
+	UncappedTarget map[string]string `json:"uncappedTarget,omitempty"`
+}
+
+// The recommendations rightsizing can use.
+const (
+	UseTarget     = "target"
+	UseUpperBound = "upperBound"
+)
+
+// Pick returns the recommendation's quantities of the given kind.
+func (r Recommendation) Pick(use string) map[string]string {
+	if use == UseUpperBound {
+		return r.UpperBound
+	}
+	return r.Target
+}
+
+// ObservedVPA is a VerticalPodAutoscaler's status as copied into ConfigHub: the
+// name and namespace it has on its cluster, and its recommendations.
+type ObservedVPA struct {
+	Name            string
+	Namespace       string
+	Recommendations []Recommendation
+}
+
+// ParseObservedVPA reads an observed VerticalPodAutoscaler: the resource's
+// apiVersion, kind and metadata, and whatever of its status was copied.
+func ParseObservedVPA(data []byte) (*ObservedVPA, error) {
+	var doc struct {
+		Kind     string `json:"kind"`
+		Metadata struct {
+			Name      string `json:"name"`
+			Namespace string `json:"namespace"`
+		} `json:"metadata"`
+		Status struct {
+			Recommendation struct {
+				ContainerRecommendations []Recommendation `json:"containerRecommendations"`
+			} `json:"recommendation"`
+		} `json:"status"`
+	}
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return nil, err
+	}
+	if doc.Kind != KindVPA {
+		return nil, fmt.Errorf("holds a %s, not a %s", doc.Kind, KindVPA)
+	}
+	return &ObservedVPA{
+		Name: doc.Metadata.Name, Namespace: doc.Metadata.Namespace,
+		Recommendations: doc.Status.Recommendation.ContainerRecommendations,
+	}, nil
+}
+
+// SizeOptions say how recommendations become requests and limits.
+type SizeOptions struct {
+	// Use is which recommendation to set requests to: UseTarget or UseUpperBound.
+	Use string
+	// Resources are the resources to size: cpu, memory or both.
+	Resources []string
+	// Tolerance is the fraction a request may differ from the recommendation
+	// and be left as it is, so that small drifts do not each make a change.
+	Tolerance float64
+	// LimitFactor, when above zero, sets each limit to the new request times it.
+	// At zero a limit keeps its ratio to the request, as the VPA itself does, and
+	// a container with no limit is given none.
+	LimitFactor float64
+}
+
+// ResourceChange is a new request, and limit, for one resource of a container.
+type ResourceChange struct {
+	Container  string `json:"container"`
+	Resource   string `json:"resource"`
+	OldRequest string `json:"oldRequest,omitempty"`
+	NewRequest string `json:"newRequest"`
+	OldLimit   string `json:"oldLimit,omitempty"`
+	NewLimit   string `json:"newLimit,omitempty"`
+}
+
+// Size returns the changes that bring a container's requests to a
+// recommendation, and for each resource left as it is, why.
+func Size(c Container, rec Recommendation, opts SizeOptions) (changes []ResourceChange, kept map[string]string, err error) {
+	recommended := rec.Pick(opts.Use)
+	kept = map[string]string{}
+	for _, r := range opts.Resources {
+		want, ok := recommended[r]
+		if !ok {
+			kept[r] = "no " + opts.Use + " recommended"
+			continue
+		}
+		newReq, err := roundUp(r, want)
+		if err != nil {
+			return nil, nil, fmt.Errorf("container %s: %s %s: %w", c.Name, opts.Use, r, err)
+		}
+		oldReqStr, oldLimStr := c.Requests[r], c.Limits[r]
+		// A container with a limit and no request is given a request equal to the
+		// limit when it is created.
+		effectiveReq := oldReqStr
+		if effectiveReq == "" {
+			effectiveReq = oldLimStr
+		}
+		var oldReq, oldLim *resource.Quantity
+		if effectiveReq != "" {
+			q, err := resource.ParseQuantity(effectiveReq)
+			if err != nil {
+				return nil, nil, fmt.Errorf("container %s: request %s: %w", c.Name, r, err)
+			}
+			oldReq = &q
+		}
+		if oldLimStr != "" {
+			q, err := resource.ParseQuantity(oldLimStr)
+			if err != nil {
+				return nil, nil, fmt.Errorf("container %s: limit %s: %w", c.Name, r, err)
+			}
+			oldLim = &q
+		}
+		if oldReq != nil && within(scalar(r, *oldReq), scalar(r, newReq), opts.Tolerance) {
+			kept[r] = fmt.Sprintf("request %s is within %g%% of %s", effectiveReq, opts.Tolerance*100, format(r, newReq))
+			continue
+		}
+		ch := ResourceChange{Container: c.Name, Resource: r, OldRequest: oldReqStr, NewRequest: format(r, newReq), OldLimit: oldLimStr}
+		switch {
+		case opts.LimitFactor > 0:
+			ch.NewLimit = format(r, scaled(r, scalar(r, newReq)*opts.LimitFactor))
+		case oldLim != nil && oldReq != nil && scalar(r, *oldReq) > 0:
+			ratio := scalar(r, *oldLim) / scalar(r, *oldReq)
+			ch.NewLimit = format(r, scaled(r, scalar(r, newReq)*ratio))
+		}
+		changes = append(changes, ch)
+	}
+	return changes, kept, nil
+}
+
+// scalar is a quantity in millicores for cpu, and in bytes otherwise.
+func scalar(r string, q resource.Quantity) float64 {
+	if r == "cpu" {
+		return float64(q.MilliValue())
+	}
+	return float64(q.Value())
+}
+
+func scaled(r string, v float64) resource.Quantity {
+	if r == "cpu" {
+		return *resource.NewMilliQuantity(int64(math.Ceil(v)), resource.DecimalSI)
+	}
+	return *resource.NewQuantity(int64(math.Ceil(v)), resource.BinarySI)
+}
+
+func within(old, new, tolerance float64) bool {
+	if old == 0 {
+		return new == 0
+	}
+	return math.Abs(new-old)/old <= tolerance
+}
+
+// roundUp parses a recommended quantity and rounds it up to what format writes.
+func roundUp(r, s string) (resource.Quantity, error) {
+	q, err := resource.ParseQuantity(s)
+	if err != nil {
+		return q, err
+	}
+	return parseFormatted(r, format(r, q)), nil
+}
+
+func parseFormatted(r, s string) resource.Quantity {
+	q := resource.MustParse(s)
+	if r != "cpu" {
+		q = *resource.NewQuantity(q.Value(), resource.BinarySI)
+	}
+	return q
+}
+
+const mebi = 1 << 20
+
+// format writes a quantity as people write them: cpu in whole millicores, or
+// whole cores when it is a whole number of them; memory, and anything else, in
+// whole Mi, or Gi when it is a whole number of them. Both round up, so a request
+// never falls below what was recommended.
+func format(r string, q resource.Quantity) string {
+	if r == "cpu" {
+		m := q.MilliValue()
+		if m%1000 == 0 {
+			return fmt.Sprintf("%d", m/1000)
+		}
+		return fmt.Sprintf("%dm", m)
+	}
+	mi := (q.Value() + mebi - 1) / mebi
+	if mi%1024 == 0 {
+		return fmt.Sprintf("%dGi", mi/1024)
+	}
+	return fmt.Sprintf("%dMi", mi)
+}
+
+// SortChanges orders changes by container, then cpu before memory.
+func SortChanges(changes []ResourceChange) {
+	sort.SliceStable(changes, func(i, j int) bool {
+		if changes[i].Container != changes[j].Container {
+			return changes[i].Container < changes[j].Container
+		}
+		return changes[i].Resource < changes[j].Resource
+	})
+}

@@ -1,0 +1,33 @@
+{
+  "skill_name": "autoscale-rightsize",
+  "evals": [
+    {
+      "id": 1,
+      "name": "rightsize-prod-dry-run",
+      "prompt": "We're over-provisioned in prod. Rightsize the workloads from what the VPAs recommend.",
+      "expected_output": "Runs `cub manage preflight`, previews `cub manage autoscale rightsize --environment prod -o table` (dry-run), shows the before → after requests and what was left as it is, flags large memory cuts, and only commits with `--commit --change-desc` after the user agrees. Does not publish a Release.",
+      "files": []
+    },
+    {
+      "id": 2,
+      "name": "no-recommendations",
+      "prompt": "Apply the VPA recommendations for the web-prod Space.",
+      "expected_output": "Runs `rightsize --where \"Space.Slug = 'web-prod'\"`; when it reports no VPAs or no recommendations, checks for observed VPA Units with `cub unit list --where \"Labels.ObservedKind = 'VerticalPodAutoscaler'\"` and explains that k8sbot must observe the VPAs' status.recommendation and the recommender must have run. Never reads the cluster with kubectl.",
+      "files": []
+    },
+    {
+      "id": 3,
+      "name": "routes-ensure-vpa",
+      "prompt": "Add a VPA to the checkout Deployment so we can rightsize it later.",
+      "expected_output": "Recognizes this is making a VPA and routes to autoscale-edit (`cub manage autoscale ensure-vpa <space>/<unit>`, update mode Off), not rightsize.",
+      "files": []
+    },
+    {
+      "id": 4,
+      "name": "cautious-cpu-only",
+      "prompt": "Only trim CPU requests, and leave some headroom.",
+      "expected_output": "Previews `cub manage autoscale rightsize --resources cpu --use upperBound` (scoped as the user says) and commits only after review.",
+      "files": []
+    }
+  ]
+}

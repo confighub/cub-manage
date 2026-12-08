@@ -22,6 +22,7 @@ type clusterSummary struct {
 	Cluster         string `json:"cluster"`
 	HPAs            int    `json:"hpas"`
 	ScaledObjects   int    `json:"scaledObjects"`
+	VPAs            int    `json:"vpas"`
 	Workloads       int    `json:"workloads"`
 	Autoscaled      int    `json:"autoscaledWorkloads"`
 	PDBs            int    `json:"pdbs"`
@@ -36,6 +37,7 @@ type snapshotReport struct {
 		Clusters      int `json:"clusters"`
 		HPAs          int `json:"hpas"`
 		ScaledObjects int `json:"scaledObjects"`
+		VPAs          int `json:"vpas"`
 		Workloads     int `json:"workloads"`
 		Autoscaled    int `json:"autoscaledWorkloads"`
 		PDBs          int `json:"pdbs"`
@@ -49,10 +51,11 @@ func newSnapshotCmd() *cobra.Command {
 	var filter kit.FilterFlags
 	cmd := &cobra.Command{
 		Use:   "snapshot",
-		Short: "Fleet inventory: per-cluster HPA / ScaledObject / workload / PDB counts",
+		Short: "Fleet inventory: per-cluster HPA / ScaledObject / VPA / workload / PDB counts",
 		Long: `snapshot loads the fleet-wide autoscaling view and reports a per-cluster
-inventory: HorizontalPodAutoscalers, KEDA ScaledObjects, scalable workloads (and
-how many are autoscaled), and PodDisruptionBudgets.
+inventory: HorizontalPodAutoscalers, KEDA ScaledObjects, VerticalPodAutoscalers,
+scalable workloads (and how many an HPA or ScaledObject scales), and
+PodDisruptionBudgets.
 
 Clusters are ConfigHub Targets (the Space slug is used for unbound Units).
 Canonical base/policy Spaces are excluded.`,
@@ -97,6 +100,7 @@ func buildSnapshotReport(snap *snapshot.Snapshot) snapshotReport {
 		cs := get(name)
 		cs.PDBs = len(c.PDBs)
 		cs.Workloads = len(c.Workloads)
+		cs.VPAs = len(c.VPAs)
 		for _, a := range c.Autoscalers {
 			if a.Kind == autoscale.KindHPA {
 				cs.HPAs++
@@ -139,6 +143,7 @@ func buildSnapshotReport(snap *snapshot.Snapshot) snapshotReport {
 	for _, cs := range report.Clusters {
 		report.Totals.HPAs += cs.HPAs
 		report.Totals.ScaledObjects += cs.ScaledObjects
+		report.Totals.VPAs += cs.VPAs
 		report.Totals.Workloads += cs.Workloads
 		report.Totals.Autoscaled += cs.Autoscaled
 		report.Totals.PDBs += cs.PDBs
@@ -151,13 +156,13 @@ func buildSnapshotReport(snap *snapshot.Snapshot) snapshotReport {
 
 func printSnapshotTable(cmd *cobra.Command, r snapshotReport) {
 	tw := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 2, 2, ' ', 0)
-	fmt.Fprintln(tw, "CLUSTER\tHPAS\tSCALEDOBJECTS\tWORKLOADS\tAUTOSCALED\tPDBS\tUNITS")
+	fmt.Fprintln(tw, "CLUSTER\tHPAS\tSCALEDOBJECTS\tVPAS\tWORKLOADS\tAUTOSCALED\tPDBS\tUNITS")
 	for _, c := range r.Clusters {
-		fmt.Fprintf(tw, "%s\t%d\t%d\t%d\t%d\t%d\t%d\n",
-			c.Cluster, c.HPAs, c.ScaledObjects, c.Workloads, c.Autoscaled, c.PDBs, c.Units)
+		fmt.Fprintf(tw, "%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n",
+			c.Cluster, c.HPAs, c.ScaledObjects, c.VPAs, c.Workloads, c.Autoscaled, c.PDBs, c.Units)
 	}
 	_ = tw.Flush()
 	kit.Fprintln(cmd.OutOrStdout(), fmt.Sprintf(
-		"\n%d clusters, %d HPAs, %d ScaledObjects, %d workloads (%d autoscaled), %d PDBs",
-		r.Totals.Clusters, r.Totals.HPAs, r.Totals.ScaledObjects, r.Totals.Workloads, r.Totals.Autoscaled, r.Totals.PDBs))
+		"\n%d clusters, %d HPAs, %d ScaledObjects, %d VPAs, %d workloads (%d autoscaled), %d PDBs",
+		r.Totals.Clusters, r.Totals.HPAs, r.Totals.ScaledObjects, r.Totals.VPAs, r.Totals.Workloads, r.Totals.Autoscaled, r.Totals.PDBs))
 }
