@@ -340,11 +340,7 @@ type UtilizationScaling struct {
 func ScalingOnRequests(w *WorkloadEntity, container string, autoscalers []*Autoscaler) map[string]UtilizationScaling {
 	out := map[string]UtilizationScaling{}
 	for _, a := range autoscalers {
-		kind := a.TargetKind
-		if kind == "" && a.Kind == KindScaledObject {
-			kind = "Deployment"
-		}
-		if a.Namespace != w.Namespace || a.TargetName != w.Name || kind != w.Kind {
+		if !a.Targets(w) {
 			continue
 		}
 		for _, m := range a.Utilization {

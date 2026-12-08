@@ -1,0 +1,14 @@
+# Default on-demand rates, in US dollars, for the cost of requested capacity: per core-hour of
+# cpu, GiB-hour of memory, GPU-hour, and GiB-month of persistent storage. They are list prices
+# rounded for estimates, not a bill: replace them with your own with --rates, a file of this shape.
+defaultProvider: aws
+defaultRegion: us-east-1
+hoursPerMonth: 730
+rates:
+- {provider: aws, region: ap-southeast-1, cpu: 0.0356, memory: 0.0046, gpu: 1.035, storage: 0.092}
+- {provider: aws, region: eu-west-1, cpu: 0.0342, memory: 0.0044, gpu: 0.99, storage: 0.088}
+- {provider: aws, region: us-east-1, cpu: 0.031, memory: 0.004, gpu: 0.9, storage: 0.08}
+- {provider: aws, region: us-east-2, cpu: 0.031, memory: 0.004, gpu: 0.9, storage: 0.08}
+- {provider: aws, region: us-west-2, cpu: 0.0326, memory: 0.0042, gpu: 0.918, storage: 0.08}
+- {provider: gcp, region: europe-west1, cpu: 0.0349, memory: 0.0047, gpu: 0.385, storage: 0.044}
+- {provider: gcp, region: us-central1, cpu: 0.0317, memory: 0.0043, gpu: 0.35, storage: 0.04}

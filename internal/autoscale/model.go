@@ -82,8 +82,11 @@ type WorkloadEntity struct {
 	Replicas  *int64            `json:"replicas,omitempty"`
 	PodLabels map[string]string `json:"podLabels,omitempty"`
 	// Containers are the pod template's containers, with their resources.
-	Containers []Container    `json:"containers,omitempty"`
-	Origin     ResourceOrigin `json:"origin"`
+	Containers []Container `json:"containers,omitempty"`
+	// ClaimStorage are the storage requests of a StatefulSet's volume claim
+	// templates: each pod gets a claim of each.
+	ClaimStorage []string       `json:"claimStorage,omitempty"`
+	Origin       ResourceOrigin `json:"origin"`
 }
 
 // PDBEntity is a parsed policy/v1 PodDisruptionBudget.
@@ -169,6 +172,14 @@ func BuildFleet(resources []FleetResource) map[string]*ClusterAutoscale {
 					w.PodLabels = asStringMap(md["labels"])
 				}
 				w.Containers = parseContainers(tmpl)
+			}
+			for _, vct := range asArray(spec["volumeClaimTemplates"]) {
+				vr, _ := asRecord(vct)
+				vs, _ := asRecord(vr["spec"])
+				res, _ := asRecord(vs["resources"])
+				if s := quantityMap(res["requests"])["storage"]; s != "" {
+					w.ClaimStorage = append(w.ClaimStorage, s)
+				}
 			}
 			c.Workloads = append(c.Workloads, w)
 		case kind == KindVPA && strings.HasPrefix(apiVersion, "autoscaling.k8s.io/"):

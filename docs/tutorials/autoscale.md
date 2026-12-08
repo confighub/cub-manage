@@ -241,6 +241,30 @@ than overwriting the cluster's own size. A VPA in any mode but `Off` beside an
 HPA scaling on cpu or memory makes the two chase each other; `findings` reports
 it as `vpa-hpa-conflict`.
 
+### What it costs
+
+`cost` estimates what the requests reserve a month: each workload's requests,
+times its replicas (an autoscaler's minimum, and its maximum beside it), at the
+rates of the region in its Space's `Region` label. It is not the bill, which
+depends on how pods pack onto nodes:
+
+```console
+$ cub manage autoscale cost --where "Space.Slug LIKE 'vpa-prod%'" -o table
+CLUSTER  NAMESPACE  WORKLOAD             REPLICAS  CPU/POD  MEMORY/POD  MONTHLY                   UNIT
+prod-1   shop       Deployment/web       2         1        1Gi         $51.10                    vpa-prod/web
+prod-1   shop       Deployment/frontend  3-10      0.5      0.25Gi      $36.13 ($120.45 at most)  vpa-prod/frontend
+
+vpa-prod: no Region label: priced at aws us-east-1
+
+prod-1: $87.23 ($171.55 at most) a month for 2 workload(s)
+Total: $87.23 ($171.55 at most) a month, for what the requests reserve
+```
+
+`rightsize` prices its changes the same way, in a SAVING/MONTH column and a
+total, and says what a resource it leaves for an autoscaler would have saved.
+The built-in rates are rounded list prices for a few aws and gcp regions;
+`--rates` gives your own.
+
 ## 8. Enforce with guardrails
 
 `guardrails install` stands up a `Warn=true` Trigger in the `common`
