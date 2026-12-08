@@ -84,7 +84,11 @@ func Load(ctx context.Context, c *cubapi.Client, where string) (*Snapshot, error
 		}
 	}
 	clusters := scheduling.BuildFleet(forAnalysis)
-	if err := joinTargetFacts(ctx, c, clusters, snap.Units); err != nil {
+	unitClusters := map[string]string{}
+	for _, r := range forAnalysis {
+		unitClusters[r.Origin.UnitID] = r.Origin.Cluster
+	}
+	if err := joinTargetFacts(ctx, c, clusters, snap.Units, unitClusters); err != nil {
 		return nil, err
 	}
 	return &Snapshot{
@@ -97,13 +101,13 @@ func Load(ctx context.Context, c *cubapi.Client, where string) (*Snapshot, error
 
 // joinTargetFacts reads the Target of each cluster for its facts: its zones,
 // its node labels and its default spread constraints.
-func joinTargetFacts(ctx context.Context, c *cubapi.Client, clusters map[string]*scheduling.ClusterWorkloads, units map[string]UnitMeta) error {
-	factsBySlug, err := cub.TargetFactsBySlug(ctx, c, units, func(slug string) bool { return clusters[slug] != nil })
+func joinTargetFacts(ctx context.Context, c *cubapi.Client, clusters map[string]*scheduling.ClusterWorkloads, units map[string]UnitMeta, unitClusters map[string]string) error {
+	factsByCluster, err := cub.TargetFactsByCluster(ctx, c, units, unitClusters)
 	if err != nil {
 		return err
 	}
 	for name, cw := range clusters {
-		facts, ok := factsBySlug[name]
+		facts, ok := factsByCluster[name]
 		if name == ClusterNone || !ok {
 			cw.Facts = scheduling.UnknownClusterFacts()
 			continue

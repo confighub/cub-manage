@@ -238,7 +238,9 @@ Fleet scope, on every read command and every bulk write:
 All of these are joined with `AND`.
 
 Display filters, applied to what was read rather than sent to the server: `--cluster` (a Target
-slug, or `None`) and `--namespace`, on every command that reports resources. `--cluster` stays
+slug, `<space>/<slug>` where Targets in more than one Space share the slug, as every cluster `cub
+cluster up` makes names its Target `target`, or `None`) and `--namespace`, on every command that
+reports resources. `--cluster` stays
 client-side because a server-side `Target.Slug` predicate would drop the Units that have no Target.
 
 Lists: `--kind`. Findings: `--severity` (only findings of that severity) and `--analyzer` (a

@@ -116,12 +116,16 @@ func load(ctx context.Context, c *cubapi.Client, where string, loader cubapi.Sna
 		}
 	}
 	clusters := netpol.BuildFleet(forAnalysis)
-	factsBySlug, err := cub.TargetFactsBySlug(ctx, c, snap.Units, func(slug string) bool { return clusters[slug] != nil })
+	unitClusters := map[string]string{}
+	for _, r := range forAnalysis {
+		unitClusters[r.Origin.UnitID] = r.Origin.Cluster
+	}
+	factsByCluster, err := cub.TargetFactsByCluster(ctx, c, snap.Units, unitClusters)
 	if err != nil {
 		return nil, err
 	}
 	for name, cl := range clusters {
-		if facts, ok := factsBySlug[name]; ok && name != ClusterNone {
+		if facts, ok := factsByCluster[name]; ok && name != ClusterNone {
 			cl.Enforcement = netpol.EnforcementFromFacts(facts)
 		}
 	}

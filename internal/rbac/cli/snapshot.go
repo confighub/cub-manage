@@ -53,8 +53,9 @@ func newSnapshotCmd() *cobra.Command {
 per-cluster inventory: Role/ClusterRole/RoleBinding/ClusterRoleBinding and
 ServiceAccount counts, plus how many Units are gated or unreleased.
 
-Clusters are ConfigHub Targets (the Space slug is used for unbound "paper
-cluster" Units). Canonical base/policy Spaces are excluded from the inventory.`,
+Clusters are ConfigHub Targets, named by Target slug, or <space>/<slug> where
+Targets in more than one Space share the slug; Units whose Space has no release
+Target are under None. Canonical base/policy Spaces are excluded from the inventory.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, err := cub.Preflight(cmd.Context())
@@ -115,10 +116,7 @@ func buildSnapshotReport(snap *snapshot.Snapshot) snapshotReport {
 	// Tally Unit-level stats per cluster, restricted to clusters that carry RBAC
 	// (i.e. appear in snap.Clusters); this naturally excludes canonical Spaces.
 	for _, u := range snap.Units {
-		key := u.TargetSlug
-		if key == "" {
-			key = snapshot.ClusterNone
-		}
+		key := cub.UnitCluster(u, snap.Clusters)
 		if _, ok := snap.Clusters[key]; !ok {
 			continue
 		}

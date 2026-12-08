@@ -11,7 +11,7 @@ Inventory the workloads ConfigHub holds across the fleet and report a **per-work
 
 ## Why this matters
 
-Per-object validators (kube-score, kube-linter) score one object, and — wired as a per-Unit ConfigHub Trigger under one-resource-per-Unit — see only a lone workload Unit. `cub manage workload` loads a fleet snapshot (workloads + PodDisruptionBudgets, joined with Space/Target metadata) and scores every workload, so you get a fleet-wide scorecard, not a one-object check. Clusters are ConfigHub Targets (the Space slug stands in for unbound Units). Analysis is over **ConfigHub-managed Units only**. Output is JSON by default; add `-o table` for humans.
+Per-object validators (kube-score, kube-linter) score one object, and — wired as a per-Unit ConfigHub Trigger under one-resource-per-Unit — see only a lone workload Unit. `cub manage workload` loads a fleet snapshot (workloads + PodDisruptionBudgets, joined with Space/Target metadata) and scores every workload, so you get a fleet-wide scorecard, not a one-object check. Clusters are ConfigHub Targets, named by Target slug, or `<space>/<slug>` where Targets in more than one Space share the slug; Units whose Space has no release Target are under `None`. Analysis is over **ConfigHub-managed Units only**. Output is JSON by default; add `-o table` for humans.
 
 ## When to use
 

@@ -11,7 +11,7 @@ Inventory the NetworkPolicy-relevant config ConfigHub holds across the fleet, an
 
 ## Why this matters
 
-A per-resource validator only ever sees one object, so it can't answer the questions that matter for segmentation — *does every namespace have a default-deny? is any workload uncovered?* Those are properties of the whole set. `cub manage netpol` loads a fleet snapshot (NetworkPolicies + Namespaces + workloads + Services, joined with Space/Target metadata) and reasons over it together. Clusters are ConfigHub Targets (the Space slug stands in for unbound Units). Coverage is computed over **ConfigHub-managed Units only**. Output is JSON by default; add `-o table` for humans.
+A per-resource validator only ever sees one object, so it can't answer the questions that matter for segmentation — *does every namespace have a default-deny? is any workload uncovered?* Those are properties of the whole set. `cub manage netpol` loads a fleet snapshot (NetworkPolicies + Namespaces + workloads + Services, joined with Space/Target metadata) and reasons over it together. Clusters are ConfigHub Targets, named by Target slug, or `<space>/<slug>` where Targets in more than one Space share the slug; Units whose Space has no release Target are under `None`. Coverage is computed over **ConfigHub-managed Units only**. Output is JSON by default; add `-o table` for humans.
 
 ## When to use
 

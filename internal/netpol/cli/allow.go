@@ -85,7 +85,7 @@ This is a dry run unless you pass --commit --change-desc "…".`,
 	}
 	kit.AddOutputFlag(cmd, &output)
 	kit.AddFilterFlags(cmd, &filter)
-	cmd.Flags().StringVar(&clusterFilter, "cluster", "", "cluster (Target slug, or None) to resolve both workloads in")
+	cmd.Flags().StringVar(&clusterFilter, "cluster", "", "cluster to resolve both workloads in: a Target slug, <space>/<slug> where Targets in several Spaces share the slug, or None")
 	cmd.Flags().StringVar(&srcNamespace, "src-namespace", "", "namespace of the source workload (disambiguation)")
 	cmd.Flags().StringVar(&dstNamespace, "dst-namespace", "", "namespace of the destination workload (disambiguation)")
 	cmd.Flags().StringVar(&port, "port", "", "restrict the rule to this port (numeric or named; protocol TCP)")

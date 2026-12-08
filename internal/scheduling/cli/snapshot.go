@@ -58,7 +58,9 @@ inventory: workload counts, and how many set a nodeSelector, tolerations, node
 affinity, topology spread constraints, or pod anti-affinity, plus how many Units
 are gated or unreleased. 'spread' shows each cluster's default spread constraints.
 
-Clusters are ConfigHub Targets (the Space slug is used for unbound Units).
+Clusters are ConfigHub Targets, named by Target slug, or <space>/<slug> where
+Targets in more than one Space share the slug; Units whose Space has no release
+Target are under None.
 Canonical base/policy Spaces are excluded.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -119,10 +121,7 @@ func buildSnapshotReport(snap *snapshot.Snapshot) snapshotReport {
 		}
 	}
 	for _, u := range snap.Units {
-		key := u.TargetSlug
-		if key == "" {
-			key = snapshot.ClusterNone
-		}
+		key := cub.UnitCluster(u, snap.Clusters)
 		if _, ok := snap.Clusters[key]; !ok {
 			continue
 		}
