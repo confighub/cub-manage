@@ -13,7 +13,7 @@ import (
 )
 
 // analyzers are the analyzers findings runs, which --analyzer names.
-var analyzers = []string{"wildcard-rule", "privilege-escalation-verb", "risky-grant", "cluster-admin-binding", "orphaned-binding", "unbound-service-account"}
+var analyzers = []string{"wildcard-rule", "privilege-escalation-verb", "risky-grant", "cluster-wide-secrets", "cluster-admin-binding", "orphaned-binding", "unbound-service-account"}
 
 func newFindingsCmd() *cobra.Command {
 	var output string
@@ -27,6 +27,7 @@ func newFindingsCmd() *cobra.Command {
   wildcard-rule              (high) wildcard verbs, resources or apiGroups in a role
   privilege-escalation-verb  (high) escalate, bind or impersonate
   cluster-admin-binding      (high, medium for a RoleBinding) a binding to cluster-admin
+  cluster-wide-secrets       (high) a ClusterRole that can read Secrets, bound cluster-wide
   risky-grant                (medium) secrets, pod exec or attach, webhook or CRD writes
   orphaned-binding           (medium) a binding whose role does not exist on the cluster
   unbound-service-account    (low) a ServiceAccount nothing binds

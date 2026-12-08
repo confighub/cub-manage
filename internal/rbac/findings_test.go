@@ -154,3 +154,35 @@ func TestAnalyze_SortBySeverityThenCluster(t *testing.T) {
 		t.Errorf("last severity = %q, want low", findings[len(findings)-1].Severity)
 	}
 }
+
+// A ClusterRole that can read Secrets is reported once a ClusterRoleBinding grants it, and not when
+// only a RoleBinding does, or when it names the Secrets it reads.
+func TestAnalyze_ClusterWideSecrets(t *testing.T) {
+	grafana := clusterRole("grafana", []any{ruleDoc([]string{""}, []string{"configmaps", "secrets"}, []string{"get", "list", "watch"})})
+	keda := clusterRole("keda", []any{ruleDoc([]string{"apps"}, []string{"deployments"}, []string{"get"}), ruleDoc([]string{"*"}, []string{"*"}, []string{"get"})})
+	named := clusterRole("named", []any{map[string]any{"apiGroups": []any{""}, "resources": []any{"secrets"}, "verbs": []any{"get"}, "resourceNames": []any{"admin"}}})
+	local := clusterRole("local", []any{ruleDoc([]string{""}, []string{"secrets"}, []string{"list"})})
+	findings := byAnalyzer(AnalyzeFleet(build([]FleetResource{
+		res("c1", grafana), res("c1", clusterRoleBinding("grafana", "grafana", []any{sa("grafana", "monitoring")})),
+		res("c1", keda), res("c1", clusterRoleBinding("keda", "keda", []any{sa("keda", "keda")})),
+		res("c1", named), res("c1", clusterRoleBinding("named", "named", []any{sa("named", "monitoring")})),
+		res("c1", local), res("c1", roleBinding("local", "shop", RoleRef{Kind: "ClusterRole", Name: "local"}, []any{sa("local", "shop")})),
+		res("c2", grafana),
+	})), "cluster-wide-secrets")
+	var got []string
+	for _, f := range findings {
+		got = append(got, f.Cluster+"/"+f.ResourceName)
+		if f.Severity != api.ScoreHigh {
+			t.Errorf("%s: severity = %q, want high", f.ResourceName, f.Severity)
+		}
+	}
+	slices.Sort(got)
+	if want := []string{"c1/grafana", "c1/keda"}; !slices.Equal(got, want) {
+		t.Fatalf("findings on %q, want %q", got, want)
+	}
+	for _, f := range findings {
+		if f.ResourceName == "keda" && !strings.Contains(f.Message, "rule 1") {
+			t.Errorf("keda: message %q should name rule 1", f.Message)
+		}
+	}
+}

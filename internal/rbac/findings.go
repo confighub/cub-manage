@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 // RBAC hygiene analyzers, mirroring the published fleet-audit findings:
-// wildcards, dangerous verbs, risky grants, cluster-admin bindings, orphaned
-// bindings, and unbound ServiceAccounts. Pure functions over the snapshot;
+// wildcards, dangerous verbs, risky grants, Secrets readable cluster-wide,
+// cluster-admin bindings, orphaned bindings, and unbound ServiceAccounts. Pure functions over the snapshot;
 // enforcement (gates) is server-side via Triggers — these are the analysis-only
 // complement. Faithful Go port of the web app's findings.ts.
 
@@ -141,6 +141,47 @@ func riskyGrantFindings(cluster *ClusterRbac) []Finding {
 	return out
 }
 
+// readsEverySecret says whether rule can read every Secret it reaches: get, list or watch, or
+// every verb, on Secrets or every resource of the core API group, with no resourceNames.
+func readsEverySecret(rule PolicyRule) bool {
+	return len(rule.ResourceNames) == 0 &&
+		(slices.Contains(rule.Resources, "secrets") || slices.Contains(rule.Resources, "*")) &&
+		(slices.Contains(rule.APIGroups, "") || slices.Contains(rule.APIGroups, "*")) &&
+		slices.ContainsFunc(rule.Verbs, func(v string) bool { return v == "*" || v == "get" || v == "list" || v == "watch" })
+}
+
+// clusterWideSecretsFindings flags each ClusterRole that can read Secrets and that a
+// ClusterRoleBinding grants, so that its holders can read the Secrets of every namespace. Bound
+// only by RoleBindings, the role reaches the Secrets of their namespaces, which risky-grant
+// reports.
+func clusterWideSecretsFindings(cluster *ClusterRbac) []Finding {
+	bindings := map[string][]string{}
+	for _, binding := range cluster.Bindings {
+		if binding.Kind == "ClusterRoleBinding" && binding.RoleRef.Kind == "ClusterRole" {
+			bindings[binding.RoleRef.Name] = append(bindings[binding.RoleRef.Name], binding.Name)
+		}
+	}
+	var out []Finding
+	for _, role := range cluster.Roles {
+		if role.Kind != "ClusterRole" || len(bindings[role.Name]) == 0 {
+			continue
+		}
+		var rules []string
+		for i, rule := range role.Rules {
+			if readsEverySecret(rule) {
+				rules = append(rules, fmt.Sprintf("rule %d", i))
+			}
+		}
+		if len(rules) > 0 {
+			out = append(out, newFinding("cluster-wide-secrets", api.ScoreHigh, role.Origin, role.Kind, role.Name,
+				fmt.Sprintf("Can read every Secret in the cluster (%s), granted cluster-wide by %s. Drop Secrets from the rule if nothing reads them; otherwise grant them per namespace with a Role and RoleBinding.",
+					strings.Join(rules, ", "), strings.Join(bindings[role.Name], ", ")),
+				role.Namespace))
+		}
+	}
+	return out
+}
+
 func clusterAdminFindings(cluster *ClusterRbac) []Finding {
 	var out []Finding
 	for _, binding := range cluster.Bindings {
@@ -218,6 +259,7 @@ var analyzers = []func(*ClusterRbac) []Finding{
 	wildcardFindings,
 	escalationFindings,
 	riskyGrantFindings,
+	clusterWideSecretsFindings,
 	clusterAdminFindings,
 	orphanedBindingFindings,
 	unboundServiceAccountFindings,
