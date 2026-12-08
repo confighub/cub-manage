@@ -100,6 +100,7 @@ func newRightsizeCmd() *cobra.Command {
 	var resources []string
 	var tolerance int
 	var limitFactor float64
+	var includeScaled bool
 	var filter kit.FilterFlags
 	var commit write.CommitFlags
 	cmd := &cobra.Command{
@@ -134,6 +135,13 @@ grows; the heap itself is reported, not changed. A GOMEMLIMIT keeps its ratio to
 the memory limit (90% if it had none), and a GOMAXPROCS that was the CPU limit
 rounded up stays so. Settings in an environment variable set from a ConfigMap
 or Secret are not seen.
+
+An HPA or ScaledObject that scales a workload on cpu or memory utilization
+measures it against the requests, so a new request moves the usage at which it
+scales: lowering the request of a workload scaled on cpu at 70% makes it scale
+out sooner, and raising it later. Such a resource is left as it is, and
+reported; --include-scaled sizes it anyway, and reports where it now scales.
+Retune the autoscaler's target with it ('set-hpa').
 
 Each Unit's changes are one Revision. In a Unit with an upstream, such as a
 variant's, the new values are guarded with Override=Upstream, so a promotion
@@ -173,7 +181,7 @@ publishes a Release.`,
 			if err != nil {
 				return err
 			}
-			rep, edits, err := planRightsize(cmd.Context(), client, snap, opts, clusterFilter, namespaceFilter)
+			rep, edits, err := planRightsize(cmd.Context(), client, snap, opts, includeScaled, clusterFilter, namespaceFilter)
 			if err != nil {
 				return err
 			}
@@ -210,6 +218,7 @@ publishes a Release.`,
 	cmd.Flags().StringSliceVar(&resources, "resources", []string{"cpu", "memory"}, "the resources to size: cpu, memory or both")
 	cmd.Flags().IntVar(&tolerance, "tolerance", 10, "leave a request within this percent of the recommendation as it is")
 	cmd.Flags().Float64Var(&limitFactor, "limit-factor", 0, "set each limit to the request times this factor (default: keep each limit's ratio to its request)")
+	cmd.Flags().BoolVar(&includeScaled, "include-scaled", false, "also size the requests an HPA or ScaledObject measures utilization against, which moves where it scales")
 	return cmd
 }
 
@@ -219,7 +228,7 @@ var workloadResourceTypes = []string{"apps/v1/Deployment", "apps/v1/StatefulSet"
 
 // planRightsize matches each observed VerticalPodAutoscaler to its declaration
 // in the snapshot and its target, and sizes the target's containers.
-func planRightsize(ctx context.Context, client *cubapi.Client, snap *snapshot.Snapshot, opts autoscale.SizeOptions, clusterFilter, namespaceFilter string) (*rightsizeReport, []*unitEdit, error) {
+func planRightsize(ctx context.Context, client *cubapi.Client, snap *snapshot.Snapshot, opts autoscale.SizeOptions, includeScaled bool, clusterFilter, namespaceFilter string) (*rightsizeReport, []*unitEdit, error) {
 	type declared struct {
 		vpa     *autoscale.VPAEntity
 		cluster *autoscale.ClusterAutoscale
@@ -298,9 +307,26 @@ func planRightsize(ctx context.Context, client *cubapi.Client, snap *snapshot.Sn
 				skip(rec.Container, "", fmt.Sprintf("%s %s's configuration has no such container", w.Kind, w.Name))
 				continue
 			}
-			changes, kept, err := autoscale.Size(ct, rec, opts)
+			scaledOn := autoscale.ScalingOnRequests(w, ct.Name, c.Autoscalers)
+			copts := opts
+			if !includeScaled && len(scaledOn) > 0 {
+				copts.Resources = nil
+				for _, r := range opts.Resources {
+					if s, ok := scaledOn[r]; ok {
+						skip(rec.Container, r, s.Describe()+", so a new request would move where it scales (--include-scaled sizes it anyway)")
+						continue
+					}
+					copts.Resources = append(copts.Resources, r)
+				}
+			}
+			changes, kept, err := autoscale.Size(ct, rec, copts)
 			if err != nil {
 				return nil, nil, fmt.Errorf("%s %s/%s: %w", w.Kind, w.Namespace, w.Name, err)
+			}
+			for i, ch := range changes {
+				if s, ok := scaledOn[ch.Resource]; ok {
+					changes[i].Note = joinNotes(ch.Note, s.NoteFor(ch))
+				}
 			}
 			for _, r := range sortedKeys(kept) {
 				skip(rec.Container, r, kept[r])
@@ -398,7 +424,7 @@ func printRightsizeReport(w io.Writer, rep *rightsizeReport) {
 		fmt.Fprintln(w)
 		for _, r := range rep.Changes {
 			if r.Note != "" {
-				fmt.Fprintf(w, "%s %s/%s container %s memory: %s\n", r.Cluster, kit.Dash(r.Namespace), r.Workload, r.Container, r.Note)
+				fmt.Fprintf(w, "%s %s/%s container %s %s: %s\n", r.Cluster, kit.Dash(r.Namespace), r.Workload, r.Container, r.Resource, r.Note)
 			}
 		}
 		if slices.ContainsFunc(rep.Changes, func(r rightsizeRow) bool { return r.Note != "" }) {
@@ -436,6 +462,13 @@ func printRightsizeReport(w io.Writer, rep *rightsizeReport) {
 		summary += fmt.Sprintf("; %d observed VerticalPodAutoscaler(s) outside the filter", rep.OutOfScope)
 	}
 	kit.Fprintln(w, summary)
+}
+
+func joinNotes(a, b string) string {
+	if a == "" {
+		return b
+	}
+	return a + "; " + b
 }
 
 func fromTo(from, to string) string {

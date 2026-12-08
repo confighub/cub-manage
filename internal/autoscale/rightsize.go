@@ -161,6 +161,19 @@ func Size(c Container, rec Recommendation, opts SizeOptions) (changes []Resource
 	return changes, kept, nil
 }
 
+// NoteFor says what a change to the request the autoscaler measures
+// utilization against does to where it scales.
+func (s UtilizationScaling) NoteFor(ch ResourceChange) string {
+	old := ch.OldRequest
+	if old == "" || s.Percent <= 0 {
+		return fmt.Sprintf("%s, so where it scales moves with the request", s.Describe())
+	}
+	at := func(req string) string {
+		return format(ch.Resource, scaled(ch.Resource, scalar(ch.Resource, parseFormatted(ch.Resource, req))*float64(s.Percent)/100))
+	}
+	return fmt.Sprintf("%s, so it now scales out at %s of %s a pod from this container, where it did at %s", s.Describe(), at(ch.NewRequest), ch.Resource, at(old))
+}
+
 func javaHeapOf(c Container) *Setting {
 	if c.Runtime == nil {
 		return nil

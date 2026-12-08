@@ -225,6 +225,16 @@ Runtime settings:
   prod-1 shop/adservice container server -Xmx384m (env JAVA_TOOL_OPTIONS): the heap stays 384Mi whatever the limit; -XX:MaxRAMPercentage=75 in place of -Xmx384m would size it from the limit
 ```
 
+An HPA or ScaledObject scaling a workload on cpu or memory utilization measures
+it against the requests, so a lower request makes it scale out sooner. Such a
+resource is left as it is, and reported; `--include-scaled` sizes it anyway, with
+a note of where the autoscaler now scales:
+
+```console
+Left as they are:
+  prod-1 shop/frontend container server cpu: HorizontalPodAutoscaler frontend scales it on cpu utilization at 70% of the pod's requests, so a new request would move where it scales (--include-scaled sizes it anyway)
+```
+
 `vpa-prod/web` is a variant, so the new requests are guarded `Override=Upstream`:
 a later change to them in the base is withheld from it, as a conflict, rather
 than overwriting the cluster's own size. A VPA in any mode but `Off` beside an

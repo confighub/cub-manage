@@ -516,7 +516,9 @@ size do not follow the limits, so `rightsize` reads them from each container's e
 line: a JVM's explicit heap keeps the memory limit at least a third above it, and `GOMEMLIMIT`
 and a `GOMAXPROCS` that followed the CPU limit are rewritten with the limits. The optional
 `autoscale-runtime-memory` check flags a heap or `GOMEMLIMIT` that does not fit, however the
-limit got there.
+limit got there. An HPA or ScaledObject on cpu or memory utilization measures it against the
+requests, so `rightsize` leaves such a resource as it is unless told otherwise
+(`--include-scaled`), and then reports where the autoscaler now scales.
 
 ### 6.7 observability
 
