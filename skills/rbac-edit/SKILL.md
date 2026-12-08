@@ -1,13 +1,13 @@
 ---
 name: rbac-edit
-description: 'Make guardrailed structured edits to a single Kubernetes RBAC Unit in ConfigHub with the rbac-* profiles of cub manage: add/remove a verb on a role rule, or add/remove a subject (User, Group or ServiceAccount) on a binding. Use for "give the viewer role get on pods", "remove the wildcard verb from this role", "add the oncall group to the admins binding", "revoke alice from breakglass", "drop the deletecollection verb". Edits are dry-run by default and require an explicit --commit with a --change-desc; they never bypass ValidationErrors and never publish a Release. Not for inventory/queries (use rbac-audit / rbac-whocan), not for installing policy (use rbac-guardrails), not for applying/rolling out a change (use cub release publish / the release-publish skill).'
+description: 'Make guardrailed structured edits to a single Kubernetes RBAC Unit in ConfigHub with the rbac-* profiles of cub manage: add/remove a verb or a resource on a role rule, or add/remove a subject (User, Group or ServiceAccount) on a binding. Use for "give the viewer role get on pods", "remove the wildcard verb from this role", "add the oncall group to the admins binding", "revoke alice from breakglass", "drop the deletecollection verb", "stop this ClusterRole reading secrets". Edits are dry-run by default and require an explicit --commit with a --change-desc; they never bypass ValidationErrors and never publish a Release. Not for inventory/queries (use rbac-audit / rbac-whocan), not for installing policy (use rbac-guardrails), not for applying/rolling out a change (use cub release publish / the release-publish skill).'
 phase: act
 allowed-tools: Bash(cub manage rbac --help) Bash(cub manage rbac * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage rbac snapshot *) Bash(cub manage rbac list *) Bash(cub unit data *) Bash(cub unit get *) Bash(cub manage profile list *) Bash(cub manage profile install *) Bash(cub manage profile apply *)
 ---
 
 # rbac-edit
 
-Apply a single structured change to one RBAC Unit — add/remove a verb on a role rule, or add/remove a subject on a binding. Each change is an `rbac-*` profile in the shared profile library: a parameterized server-side `set-yq` Invocation that modifies the literal YAML in place (comments and formatting preserved), applied with `cub manage profile apply`, which supplies only the variable values as `--param`s. It is **dry-run by default**; nothing is written until you re-run with `--commit` and a `--change-desc`.
+Apply a single structured change to one RBAC Unit — add/remove a verb or a resource on a role rule, or add/remove a subject on a binding. Each change is an `rbac-*` profile in the shared profile library: a parameterized server-side `set-yq` Invocation that modifies the literal YAML in place (comments and formatting preserved), applied with `cub manage profile apply`, which supplies only the variable values as `--param`s. It is **dry-run by default**; nothing is written until you re-run with `--commit` and a `--change-desc`.
 
 ## Why this matters
 
@@ -17,6 +17,7 @@ This is the safe write path for RBAC: structured edits instead of hand-editing Y
 
 - "Give the `viewer` ClusterRole `get` on pods" → `rbac-add-verb`.
 - "Remove the wildcard verb / drop `deletecollection` from this role" → `rbac-remove-verb`.
+- "Stop this ClusterRole reading Secrets" → `rbac-remove-resource` with `resource=secrets`; "let it read ConfigMaps too" → `rbac-add-resource`. Before removing a resource, check what uses the role: a component that still reads it gets 403s (Grafana's sidecars, for example, read Secrets unless their `RESOURCE` env var is `configmap`).
 - "Add the `oncall` group to the `admins` binding" → `rbac-add-subject`.
 - "Revoke `alice` from `breakglass`" → `rbac-remove-subject`; "remove the `ci` service account" → `rbac-remove-service-account`.
 
@@ -36,7 +37,7 @@ This is the safe write path for RBAC: structured edits instead of hand-editing Y
 
 ## The loop
 
-1. **Locate the resource.** Find the Unit (`<space>/<unit>`) and the exact role/binding name with **rbac-audit** (`cub manage rbac list --kind ... --cluster ...`). For a verb edit you also need the **rule index** within the role — inspect the Unit's YAML to find it:
+1. **Locate the resource.** Find the Unit (`<space>/<unit>`) and the exact role/binding name with **rbac-audit** (`cub manage rbac list --kind ... --cluster ...`). For a verb or resource edit you also need the **rule index** within the role — inspect the Unit's YAML to find it:
    ```bash
    cub unit data <unit> --space <space>      # read the role's rules[] to pick the index
    ```
@@ -44,6 +45,7 @@ This is the safe write path for RBAC: structured edits instead of hand-editing Y
    ```bash
    cub manage profile apply rbac-add-verb <space>/<unit> --param roleKind=ClusterRole --param role=viewer --param rule=0 --param verb=get
    cub manage profile apply rbac-remove-verb <space>/<unit> --param roleKind=ClusterRole --param role=admin --param rule=0 --param 'verb=*'
+   cub manage profile apply rbac-remove-resource <space>/<unit> --param roleKind=ClusterRole --param role=grafana --param rule=0 --param resource=secrets
    cub manage profile apply rbac-add-subject <space>/<unit> --param bindingKind=ClusterRoleBinding --param binding=viewers --param subjectKind=Group --param subject=oncall
    cub manage profile apply rbac-remove-service-account <space>/<unit> --param bindingKind=RoleBinding --param binding=rb --param namespace=apps --param serviceAccount=ci
    ```
@@ -58,6 +60,7 @@ This is the safe write path for RBAC: structured edits instead of hand-editing Y
 ## Profiles & parameters
 
 - `rbac-add-verb` / `rbac-remove-verb`: `roleKind` (Role|ClusterRole), `role`, `rule` (index), `verb`.
+- `rbac-add-resource` / `rbac-remove-resource`: `roleKind`, `role`, `rule` (index), `resource` (e.g. `secrets`). A removal leaves a rule with no `resources` (a `nonResourceURLs` rule) unchanged.
 - `rbac-add-subject` / `rbac-remove-subject`: `bindingKind` (RoleBinding|ClusterRoleBinding), `binding`, `subjectKind` (User|Group), `subject`.
 - `rbac-add-service-account` / `rbac-remove-service-account`: `bindingKind`, `binding`, `namespace`, `serviceAccount`.
 - Every parameter is required. The adds are idempotent (no duplicates).

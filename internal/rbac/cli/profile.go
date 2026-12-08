@@ -52,9 +52,10 @@ func param(names ...string) []profiles.Param {
 }
 
 var (
-	roleParams    = append(param("roleKind", "role"), profiles.Param{Name: "rule", DataType: "int"}, profiles.Param{Name: "verb"})
-	subjectParams = param("bindingKind", "binding", "subjectKind", "subject")
-	accountParams = param("bindingKind", "binding", "namespace", "serviceAccount")
+	roleParams     = append(param("roleKind", "role"), profiles.Param{Name: "rule", DataType: "int"}, profiles.Param{Name: "verb"})
+	resourceParams = append(param("roleKind", "role"), profiles.Param{Name: "rule", DataType: "int"}, profiles.Param{Name: "resource"})
+	subjectParams  = param("bindingKind", "binding", "subjectKind", "subject")
+	accountParams  = param("bindingKind", "binding", "namespace", "serviceAccount")
 )
 
 // Library is this command group's profile library. Its profiles are installed
@@ -80,6 +81,14 @@ var Library = profiles.Library{
 			"set-yq: remove a verb from a rule of a Role or ClusterRole",
 			roles, `(`+selectRole+`.rules[$params.rule | tonumber].verbs) |= (. - [$params.verb])`,
 			roleParams...),
+		yqProfile("rbac-add-resource",
+			"set-yq: add a resource to a rule of a Role or ClusterRole",
+			roles, `(`+selectRole+`.rules[$params.rule | tonumber].resources) |= (((. // []) + [$params.resource]) | unique)`,
+			resourceParams...),
+		yqProfile("rbac-remove-resource",
+			"set-yq: remove a resource from a rule of a Role or ClusterRole",
+			roles, `(`+selectRole+`.rules[$params.rule | tonumber] | select(has("resources")) | .resources) |= (. - [$params.resource])`,
+			resourceParams...),
 		yqProfile("rbac-add-subject",
 			"set-yq: add a User or Group to a RoleBinding or ClusterRoleBinding",
 			bindings, selectBinding+`.subjects |= ((. // []) + [{"kind": $params.subjectKind, "name": $params.subject, "apiGroup": "rbac.authorization.k8s.io"}] | unique)`,
