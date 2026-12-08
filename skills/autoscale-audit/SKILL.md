@@ -11,7 +11,7 @@ Report the autoscaling ConfigHub holds — HorizontalPodAutoscalers, KEDA Scaled
 
 ## Why this matters
 
-`cub manage autoscale` loads a fleet snapshot of autoscalers and the workloads they target, so you can see at a glance which workloads scale, what their replica bounds are, and which autoscalers are **pinned** (`min == max`, so they can't actually scale). Clusters are ConfigHub Targets (the Space slug stands in for unbound Units). Analysis is over **ConfigHub-managed Units only**. Output is JSON by default; add `-o table` for humans.
+`cub manage autoscale` loads a fleet snapshot of autoscalers and the workloads they target, so you can see at a glance which workloads scale, what their replica bounds are, and which autoscalers are **pinned** (`min == max`, so they can't actually scale). Clusters are ConfigHub Targets, named by Target slug, or `<space>/<slug>` where Targets in more than one Space share the slug; Units whose Space has no release Target are under `None`. Analysis is over **ConfigHub-managed Units only**. Output is JSON by default; add `-o table` for humans.
 
 ## When to use
 

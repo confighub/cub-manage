@@ -73,27 +73,28 @@ func SummarizeNamespaces(c *ClusterNamespaces) []NamespaceSummary {
 }
 
 // DuplicateNamespace is a finding: two or more Namespace objects that resolve to
-// the same name and are bound to the same Target (would deploy to the same
-// cluster) — a collision.
+// the same name and deploy to the same cluster — a collision.
 type DuplicateNamespace struct {
-	Target    string   `json:"target"`
+	Cluster   string   `json:"cluster"`
 	Namespace string   `json:"namespace"`
 	Count     int      `json:"count"`
 	UnitSlugs []string `json:"unitSlugs"`
 }
 
-// DuplicateNamespaces flags Namespace objects that collide on (Target, name).
-// Only Target-bound Namespaces are considered (an unbound base doesn't deploy);
+// DuplicateNamespaces flags Namespace objects that collide on (cluster, name).
+// The cluster is the snapshot's, not the Target slug, which Targets in several
+// Spaces can share. Only Target-bound Namespaces are considered (an unbound base
+// doesn't deploy);
 // the placeholder name is exempt (an unrendered base, gated by vet-placeholders).
 func DuplicateNamespaces(clusters map[string]*ClusterNamespaces) []DuplicateNamespace {
-	type key struct{ target, name string }
+	type key struct{ cluster, name string }
 	groups := map[key][]string{}
 	for _, c := range clusters {
 		for _, n := range c.Namespaces {
 			if n.Origin.Target == "" || n.Name == PlaceholderNamespace {
 				continue
 			}
-			k := key{n.Origin.Target, n.Name}
+			k := key{n.Origin.Cluster, n.Name}
 			groups[k] = append(groups[k], n.Origin.UnitSlug)
 		}
 	}
@@ -104,12 +105,12 @@ func DuplicateNamespaces(clusters map[string]*ClusterNamespaces) []DuplicateName
 		}
 		sort.Strings(slugs)
 		out = append(out, DuplicateNamespace{
-			Target: k.target, Namespace: k.name, Count: len(slugs), UnitSlugs: slugs,
+			Cluster: k.cluster, Namespace: k.name, Count: len(slugs), UnitSlugs: slugs,
 		})
 	}
 	sort.Slice(out, func(i, j int) bool {
-		if out[i].Target != out[j].Target {
-			return out[i].Target < out[j].Target
+		if out[i].Cluster != out[j].Cluster {
+			return out[i].Cluster < out[j].Cluster
 		}
 		return out[i].Namespace < out[j].Namespace
 	})

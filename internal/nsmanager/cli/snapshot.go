@@ -104,10 +104,7 @@ func buildSnapshotReport(snap *snapshot.Snapshot) snapshotReport {
 	// namespace-relevant config (i.e. appear in snap.Clusters); this naturally
 	// excludes canonical Spaces.
 	for _, u := range snap.Units {
-		key := u.TargetSlug
-		if key == "" {
-			key = snapshot.ClusterNone
-		}
+		key := cub.UnitCluster(u, snap.Clusters)
 		if _, ok := snap.Clusters[key]; !ok {
 			continue
 		}

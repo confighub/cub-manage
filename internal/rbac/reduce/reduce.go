@@ -20,6 +20,7 @@ import (
 	"github.com/confighub/sdk/core/cubapi"
 	"github.com/confighub/sdk/core/function/api"
 
+	"github.com/confighub/cub-manage/internal/cub"
 	"github.com/confighub/cub-manage/internal/rbac"
 )
 
@@ -98,13 +99,18 @@ func ReducerInvocation(program string, params ...string) api.FunctionInvocation 
 // GroupByCluster keys each record by its Unit's release Target, a cluster: by ID, since a Target's
 // slug is unique only within its Space. A Unit with no release Target holds definitions that deploy
 // nowhere, which the analysis leaves out, so its records are in no group. A named cluster keeps only
-// the Targets with that slug.
+// the Targets with that slug, or, named <space>/<slug> as a fleet snapshot names a Target whose slug
+// Targets in other Spaces share, the one Target in that Space.
 func GroupByCluster(cluster string) string {
 	if cluster == "" {
 		return `row.Origin.TargetID == null ? [] : [row.Origin.TargetID]`
 	}
+	name := `row.Origin.TargetSlug`
+	if strings.Contains(cluster, "/") {
+		name = `row.Origin.TargetSpaceSlug + "/" + row.Origin.TargetSlug`
+	}
 	quoted, _ := json.Marshal(cluster) // a JSON string is a CEL string literal
-	return `row.Origin.TargetID == null || row.Origin.TargetSlug != ` + string(quoted) + ` ? [] : [row.Origin.TargetID]`
+	return `row.Origin.TargetID == null || ` + name + ` != ` + string(quoted) + ` ? [] : [row.Origin.TargetID]`
 }
 
 func reduceClusters[T any](ctx context.Context, c *cubapi.Client, where, cluster, program string, params ...string) ([]T, error) {
@@ -124,11 +130,24 @@ func reduceClusters[T any](ctx context.Context, c *cubapi.Client, where, cluster
 		return nil, fmt.Errorf("could not read the RBAC resources of %d units:\n  %s",
 			len(units), strings.Join(units, "\n  "))
 	}
+	// The groups are keyed by Target ID; the reducer knows only the Target's slug, so the cluster is
+	// named here, as a fleet snapshot names it.
+	keys := make([]string, 0, len(response.Groups))
+	for _, group := range response.Groups {
+		keys = append(keys, group.Key)
+	}
+	names, err := cub.ClusterNames(ctx, c, keys)
+	if err != nil {
+		return nil, err
+	}
 	var results []T
 	for _, group := range response.Groups {
 		values, err := cubapi.ReduceGroupValues(group)
 		if err != nil {
 			return nil, err
+		}
+		if name, ok := names[group.Key]; ok {
+			nameCluster(values, name)
 		}
 		decoded, err := DecodeValues[T](values)
 		if err != nil {
@@ -137,6 +156,15 @@ func reduceClusters[T any](ctx context.Context, c *cubapi.Client, where, cluster
 		results = append(results, decoded...)
 	}
 	return results, nil
+}
+
+// nameCluster sets the cluster of each value a reducer returned for one cluster.
+func nameCluster(values api.AttributeValueList, name string) {
+	for i := range values {
+		if m, ok := values[i].Value.(map[string]any); ok {
+			m["cluster"] = name
+		}
+	}
 }
 
 // DecodeValues reads each value a reducer returned as a T.

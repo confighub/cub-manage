@@ -51,7 +51,7 @@ cub manage rbac who-can create clusterrolebindings --api-group rbac.authorizatio
 
 - `<resource>` is the plural name, optionally with a subresource (`pods/log`, `*/scale`).
 - `--api-group` — omit for the core group; set for named groups (`apps`, `rbac.authorization.k8s.io`, …). A core-group rule will NOT match a named-group query and vice versa, so get the group right.
-- `--cluster` — restrict to one cluster (a Target slug, or `None`).
+- `--cluster` — restrict to one cluster (a Target slug, or `<space>/<slug>` where Targets in several Spaces share the slug).
 - `--namespace` — restrict to grants effective in that namespace (ClusterRoleBindings still apply; RoleBindings only in their own namespace).
 - `--name` — honor `resourceNames` restrictions for a specific object.
 

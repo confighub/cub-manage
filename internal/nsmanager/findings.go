@@ -54,8 +54,8 @@ func AnalyzeFindings(clusters map[string]*ClusterNamespaces) []Finding {
 	for _, d := range DuplicateNamespaces(clusters) {
 		fs = append(fs, Finding{
 			Analyzer: "duplicate-namespace", Severity: api.ScoreHigh,
-			Cluster: d.Target, Namespace: d.Namespace,
-			Message: fmt.Sprintf("namespace %q is defined by %d Units on target %q — a collision", d.Namespace, d.Count, d.Target),
+			Cluster: d.Cluster, Namespace: d.Namespace,
+			Message: fmt.Sprintf("namespace %q is defined by %d Units on cluster %q — a collision", d.Namespace, d.Count, d.Cluster),
 		})
 	}
 

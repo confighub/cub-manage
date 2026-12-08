@@ -16,8 +16,8 @@ import "strings"
 // ResourceOrigin records where a resource came from in ConfigHub. Clusters are
 // Targets: a Unit's Target identifies the cluster it deploys to, and Units from
 // many Spaces can share one cluster Target. Cluster is the Target slug when the
-// Unit is bound, falling back to the Space slug for unbound ("paper cluster")
-// Units; Target is set only when actually bound.
+// Unit is bound (<space>/<slug> where Targets in several Spaces share the slug),
+// and None for unbound Units; Target is set only when actually bound.
 type ResourceOrigin struct {
 	Cluster      string `json:"cluster"`
 	Target       string `json:"target,omitempty"`

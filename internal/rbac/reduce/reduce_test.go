@@ -303,4 +303,10 @@ func TestGroupByCluster(t *testing.T) {
 	if got := GroupByCluster(`pr"od`); !strings.Contains(got, `row.Origin.TargetSlug != "pr\"od"`) {
 		t.Errorf("a named cluster is quoted as a CEL string: %s", got)
 	}
+	// Every cluster "cub cluster up" makes names its Target "target", so a fleet
+	// snapshot names them <space>/target, and --cluster takes that name.
+	if got := GroupByCluster("prod-us-1/target"); !strings.Contains(got,
+		`row.Origin.TargetSpaceSlug + "/" + row.Origin.TargetSlug != "prod-us-1/target"`) {
+		t.Errorf("a qualified cluster matches the Target's Space and slug: %s", got)
+	}
 }

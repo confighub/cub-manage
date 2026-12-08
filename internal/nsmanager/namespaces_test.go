@@ -76,6 +76,10 @@ func TestDuplicateNamespaces(t *testing.T) {
 		res("prod", "prod", "ns-b", nsDoc("payments", nil)),
 		// Same name on a different target → not a collision.
 		res("dev", "dev", "ns-c", nsDoc("payments", nil)),
+		// Same name on two clusters whose Targets, in different Spaces, share a
+		// slug → not a collision.
+		res("prod-us-1/target", "target", "ns-d", nsDoc("shop", nil)),
+		res("prod-eu-1/target", "target", "ns-e", nsDoc("shop", nil)),
 		// Placeholder base bound to a dummy target → exempt.
 		res("base", "dummy", "ns-base-1", nsDoc(PlaceholderNamespace, nil)),
 		res("base", "dummy", "ns-base-2", nsDoc(PlaceholderNamespace, nil)),
@@ -88,7 +92,7 @@ func TestDuplicateNamespaces(t *testing.T) {
 		t.Fatalf("duplicates = %d, want 1: %+v", len(dups), dups)
 	}
 	d := dups[0]
-	if d.Target != "prod" || d.Namespace != "payments" || d.Count != 2 {
+	if d.Cluster != "prod" || d.Namespace != "payments" || d.Count != 2 {
 		t.Errorf("duplicate = %+v, want prod/payments/2", d)
 	}
 	if strings.Join(d.UnitSlugs, ",") != "ns-a,ns-b" {

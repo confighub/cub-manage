@@ -11,7 +11,7 @@ Report where the workloads ConfigHub holds are allowed to land — their nodeSel
 
 ## Why this matters
 
-Placement is "which nodes a pod may land on"; spread is "how its replicas are distributed over zones and nodes." `cub manage scheduling` loads a fleet snapshot of pod-bearing workloads and reports each one's placement and spread, so you can see at a glance which workloads pin to a node pool, which tolerate taints, and which are unconstrained (land anywhere). Clusters are ConfigHub Targets (the Space slug stands in for unbound Units). Analysis is over **ConfigHub-managed Units only**. Output is JSON by default; add `-o table` for humans.
+Placement is "which nodes a pod may land on"; spread is "how its replicas are distributed over zones and nodes." `cub manage scheduling` loads a fleet snapshot of pod-bearing workloads and reports each one's placement and spread, so you can see at a glance which workloads pin to a node pool, which tolerate taints, and which are unconstrained (land anywhere). Clusters are ConfigHub Targets, named by Target slug, or `<space>/<slug>` where Targets in more than one Space share the slug; Units whose Space has no release Target are under `None`. Analysis is over **ConfigHub-managed Units only**. Output is JSON by default; add `-o table` for humans.
 
 Note the distinction the report makes: **tolerations alone do not constrain placement** — they only permit scheduling onto tainted nodes. A workload is "constrained" only if it has a nodeSelector or a required node affinity.
 

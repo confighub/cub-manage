@@ -95,9 +95,10 @@ func AddFilterFlags(cmd *cobra.Command, f *FilterFlags) {
 	managerkit.BindComponentResolver(cmd, f, cub.Preflight)
 }
 
-// AddClusterFlag binds --cluster, the display filter on a Target slug.
+// AddClusterFlag binds --cluster, the display filter on a cluster's name in the
+// fleet snapshot.
 func AddClusterFlag(cmd *cobra.Command, dest *string) {
-	cmd.Flags().StringVar(dest, "cluster", "", "only this cluster (a Target slug, or None for Units whose Space has no release Target)")
+	cmd.Flags().StringVar(dest, "cluster", "", "only this cluster: a Target slug, <space>/<slug> where Targets in several Spaces share the slug, or None for Units whose Space has no release Target")
 }
 
 // AddNamespaceFlag binds --namespace, the display filter on a namespace.

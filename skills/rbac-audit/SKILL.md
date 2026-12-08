@@ -11,7 +11,7 @@ Inventory and browse the Kubernetes RBAC config (Role, ClusterRole, RoleBinding,
 
 ## Why this matters
 
-ConfigHub stores RBAC as data, so the whole fleet's RBAC is queryable like a database instead of `kubectl get` against each cluster. `cub manage rbac` loads a fleet snapshot (every Kubernetes/YAML Unit's RBAC resources, joined with Space/Target metadata) and answers inventory questions over it. Clusters are ConfigHub Targets (the Space slug stands in for unbound "paper cluster" Units). Output is JSON by default for piping into `jq`; add `-o table` for humans.
+ConfigHub stores RBAC as data, so the whole fleet's RBAC is queryable like a database instead of `kubectl get` against each cluster. `cub manage rbac` loads a fleet snapshot (every Kubernetes/YAML Unit's RBAC resources, joined with Space/Target metadata) and answers inventory questions over it. Clusters are ConfigHub Targets, named by Target slug, or `<space>/<slug>` where Targets in more than one Space share the slug; Units whose Space has no release Target are under `None`. Output is JSON by default for piping into `jq`; add `-o table` for humans.
 
 ## When to use
 
@@ -53,7 +53,7 @@ cub manage rbac list --cluster prod-use2-oci -o table  # one cluster
 cub manage rbac list --kind Role --namespace payments  # kind + namespace
 ```
 
-Client-side display filters on `list`: `--kind` (Role | ClusterRole | RoleBinding | ClusterRoleBinding | ServiceAccount), `--cluster` (Target or Space slug), `--namespace`. These narrow the printed rows, not the server query.
+Client-side display filters on `list`: `--kind` (Role | ClusterRole | RoleBinding | ClusterRoleBinding | ServiceAccount), `--cluster` (a Target slug, `<space>/<slug>` where Targets in several Spaces share the slug, or `None`), `--namespace`. These narrow the printed rows, not the server query.
 
 ### Scoping the fleet
 
