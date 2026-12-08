@@ -88,9 +88,11 @@ func autoscalerForWorkload(w *WorkloadEntity, autoscalers []*Autoscaler) *Autosc
 //     minReplicas, so at minimum scale no pod may be voluntarily evicted (the
 //     cross-resource HPA-vs-PDB check)
 //   - missing-autoscaler (low): a Deployment/StatefulSet not targeted by any autoscaler
+//   - vpa-hpa-conflict and vpa-no-target (medium): see vpaFindings
 func Findings(clusters map[string]*ClusterAutoscale) []Finding {
 	var out []Finding
 	for _, c := range clusters {
+		out = append(out, vpaFindings(c)...)
 		for _, a := range c.Autoscalers {
 			if a.Pinned() {
 				out = append(out, Finding{

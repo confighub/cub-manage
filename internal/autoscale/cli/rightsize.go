@@ -1,0 +1,406 @@
+// Copyright (C) ConfigHub, Inc.
+// SPDX-License-Identifier: MIT
+
+package cli
+
+// rightsize: containers' requests from their VerticalPodAutoscalers'
+// recommendations, which k8sbot copies from each cluster into ConfigHub.
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"sort"
+	"strings"
+	"text/tabwriter"
+
+	"github.com/spf13/cobra"
+
+	"github.com/confighub/sdk/core/cubapi"
+	api "github.com/confighub/sdk/core/function/api"
+	goclientnew "github.com/confighub/sdk/core/openapi/goclient-new"
+	"github.com/confighub/sdk/managerkit"
+	"github.com/confighub/sdk/managerkit/write"
+
+	"github.com/confighub/cub-manage/internal/autoscale"
+	"github.com/confighub/cub-manage/internal/autoscale/snapshot"
+	"github.com/confighub/cub-manage/internal/cub"
+	"github.com/confighub/cub-manage/internal/kit"
+)
+
+// observedUnitIDAnnotation names, on an observed Unit, the Unit that declares the
+// resource it mirrors.
+const observedUnitIDAnnotation = "confighub.com/observed-unit-id"
+
+// variantGuard is recorded on the requests and limits rightsize writes in a Unit
+// that has an upstream, so that a promotion from it does not overwrite them.
+var variantGuard = goclientnew.GuardStamp{"Override": "Upstream"}
+
+// rightsizeRow is a new request, and limit, for one resource of a container.
+type rightsizeRow struct {
+	Cluster      string `json:"cluster"`
+	Namespace    string `json:"namespace,omitempty"`
+	WorkloadKind string `json:"workloadKind"`
+	Workload     string `json:"workload"`
+	VPA          string `json:"vpa"`
+	Space        string `json:"space"`
+	Unit         string `json:"unit"`
+	Guarded      bool   `json:"guarded,omitempty"`
+	autoscale.ResourceChange
+}
+
+// rightsizeSkip is a VerticalPodAutoscaler, container or resource left as it is,
+// and why.
+type rightsizeSkip struct {
+	Cluster   string `json:"cluster"`
+	Namespace string `json:"namespace,omitempty"`
+	VPA       string `json:"vpa"`
+	Container string `json:"container,omitempty"`
+	Resource  string `json:"resource,omitempty"`
+	Reason    string `json:"reason"`
+}
+
+type rightsizeReport struct {
+	Changes []rightsizeRow  `json:"changes"`
+	Skipped []rightsizeSkip `json:"skipped,omitempty"`
+	// OutOfScope counts the observed VPAs declared by Units the filter leaves out.
+	OutOfScope int           `json:"outOfScope,omitempty"`
+	Filter     string        `json:"filter,omitempty"`
+	Result     *write.Report `json:"result,omitempty"`
+}
+
+// unitEdit is the edit of one workload Unit: every container change of every
+// workload in it, made in one Revision.
+type unitEdit struct {
+	unitID  string
+	space   string
+	unit    string
+	variant bool
+	rows    []rightsizeRow
+}
+
+func newRightsizeCmd() *cobra.Command {
+	var output, use, clusterFilter, namespaceFilter string
+	var resources []string
+	var tolerance int
+	var limitFactor float64
+	var filter kit.FilterFlags
+	var commit write.CommitFlags
+	cmd := &cobra.Command{
+		Use:   "rightsize",
+		Short: "Set containers' requests from their VerticalPodAutoscalers' recommendations",
+		Long: `rightsize sets the cpu and memory requests of each container a
+VerticalPodAutoscaler recommends for, in the workload's Unit, to what it
+recommends.
+
+The recommendations are read from ConfigHub, not from the cluster: k8sbot, with
+an observe rule for VerticalPodAutoscalers' status.recommendation, copies each
+VPA's status into a Unit of its cluster's observed Space, and its annotations
+name the Unit that declares the VPA. From that Unit rightsize finds the VPA, its
+target, and the target's containers. Make a VPA for a workload with
+'ensure-vpa', whose update mode Off leaves the requests to this command.
+
+Requests are set to the recommendation's target, or with --use upperBound to its
+upper bound, rounded up to whole millicores and whole Mi. A request within
+--tolerance percent of the recommendation is left as it is. A limit keeps its
+ratio to the request, as the VPA itself does; a container with no limit is
+given none; --limit-factor sets every limit to the request times the factor
+instead. --resources narrows the change to cpu or memory. A container the
+workload's configuration does not have, such as one injected on the cluster, is
+skipped.
+
+Each Unit's changes are one Revision. In a Unit with an upstream, such as a
+variant's, the new values are guarded with Override=Upstream, so a promotion
+from its base does not overwrite them; --guard records other reasons instead.
+Scope the workloads with --where and the shorthand flags, --cluster and
+--namespace.
+
+This is a dry run unless you pass --commit --change-desc "…". It never
+publishes a Release.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			opts := autoscale.SizeOptions{Use: use, Resources: resources, Tolerance: float64(tolerance) / 100, LimitFactor: limitFactor}
+			if use != autoscale.UseTarget && use != autoscale.UseUpperBound {
+				return fmt.Errorf("--use is %s or %s, not %q", autoscale.UseTarget, autoscale.UseUpperBound, use)
+			}
+			for _, r := range resources {
+				if r != "cpu" && r != "memory" {
+					return fmt.Errorf("--resources takes cpu and memory, not %q", r)
+				}
+			}
+			if tolerance < 0 || limitFactor < 0 || (limitFactor > 0 && limitFactor < 1) {
+				return fmt.Errorf("--tolerance must not be negative, and --limit-factor is 0 or at least 1")
+			}
+			ch, err := commit.Change("set container requests from VerticalPodAutoscaler recommendations")
+			if err != nil {
+				return err
+			}
+			client, err := cub.Preflight(cmd.Context())
+			if err != nil {
+				return err
+			}
+			where, err := filter.Predicate()
+			if err != nil {
+				return err
+			}
+			snap, err := snapshot.Load(cmd.Context(), client, where)
+			if err != nil {
+				return err
+			}
+			rep, edits, err := planRightsize(cmd.Context(), client, snap, opts, clusterFilter, namespaceFilter)
+			if err != nil {
+				return err
+			}
+			rep.Filter = snap.Filter
+			var results []*cubapi.Result
+			for _, e := range edits {
+				res, err := cub.MutateUnitYQ(cmd.Context(), client, e.expression(), cub.WhereResourceTypes(workloadResourceTypes...),
+					cubapi.Selector{Where: fmt.Sprintf("UnitID = '%s'", e.unitID)}, e.change(ch, commit))
+				if err != nil {
+					return err
+				}
+				results = append(results, res)
+			}
+			if output != managerkit.OutputTable {
+				result := write.Summarize("rightsize", "", ch.DryRun(), results...)
+				rep.Result = &result
+				if done, err := managerkit.Render(cmd.OutOrStdout(), output, rep); done || err != nil {
+					return err
+				}
+			}
+			printRightsizeReport(cmd.OutOrStdout(), rep)
+			if len(results) == 0 {
+				return nil
+			}
+			return write.ReportMutations(cmd, "rightsize", "", ch.DryRun(), managerkit.OutputTable, results...)
+		},
+	}
+	kit.AddOutputFlag(cmd, &output)
+	kit.AddFilterFlags(cmd, &filter)
+	kit.AddClusterFlag(cmd, &clusterFilter)
+	kit.AddNamespaceFlag(cmd, &namespaceFilter)
+	commit.Bind(cmd)
+	cmd.Flags().StringVar(&use, "use", autoscale.UseTarget, "the recommendation to set requests to: target or upperBound")
+	cmd.Flags().StringSliceVar(&resources, "resources", []string{"cpu", "memory"}, "the resources to size: cpu, memory or both")
+	cmd.Flags().IntVar(&tolerance, "tolerance", 10, "leave a request within this percent of the recommendation as it is")
+	cmd.Flags().Float64Var(&limitFactor, "limit-factor", 0, "set each limit to the request times this factor (default: keep each limit's ratio to its request)")
+	return cmd
+}
+
+// workloadResourceTypes are the kinds of workload a VerticalPodAutoscaler is
+// matched to here, those the autoscale model reads.
+var workloadResourceTypes = []string{"apps/v1/Deployment", "apps/v1/StatefulSet"}
+
+// planRightsize matches each observed VerticalPodAutoscaler to its declaration
+// in the snapshot and its target, and sizes the target's containers.
+func planRightsize(ctx context.Context, client *cubapi.Client, snap *snapshot.Snapshot, opts autoscale.SizeOptions, clusterFilter, namespaceFilter string) (*rightsizeReport, []*unitEdit, error) {
+	type declared struct {
+		vpa     *autoscale.VPAEntity
+		cluster *autoscale.ClusterAutoscale
+	}
+	byUnit := map[string][]declared{}
+	for _, c := range snap.Clusters {
+		if clusterFilter != "" && c.Cluster != clusterFilter {
+			continue
+		}
+		for _, v := range c.VPAs {
+			if namespaceFilter != "" && v.Namespace != namespaceFilter {
+				continue
+			}
+			byUnit[v.Origin.UnitID] = append(byUnit[v.Origin.UnitID], declared{v, c})
+		}
+	}
+	observed, err := cubapi.ListUnits(ctx, client, cubapi.NewWhere("Labels.ObservedKind = '"+autoscale.KindVPA+"'"), cubapi.ListOpts{})
+	if err != nil {
+		return nil, nil, fmt.Errorf("list observed VerticalPodAutoscalers: %w", err)
+	}
+	rep := &rightsizeReport{Changes: []rightsizeRow{}}
+	edits := map[string]*unitEdit{}
+	for _, ou := range observed {
+		if ou.Unit == nil {
+			continue
+		}
+		decls := byUnit[ou.Unit.Annotations[observedUnitIDAnnotation]]
+		if len(decls) == 0 {
+			rep.OutOfScope++
+			continue
+		}
+		data, err := cubapi.UnitData(ctx, client, ou.Unit.SpaceID, ou.Unit.UnitID)
+		if err != nil {
+			return nil, nil, fmt.Errorf("read observed Unit %s: %w", ou.Unit.Slug, err)
+		}
+		obs, err := autoscale.ParseObservedVPA([]byte(data))
+		if err != nil {
+			return nil, nil, fmt.Errorf("observed Unit %s: %w", ou.Unit.Slug, err)
+		}
+		var d *declared
+		for i := range decls {
+			if decls[i].vpa.Name == obs.Name && decls[i].vpa.Namespace == obs.Namespace {
+				d = &decls[i]
+			}
+		}
+		if d == nil {
+			rep.OutOfScope++
+			continue
+		}
+		v, c := d.vpa, d.cluster
+		skip := func(container, resource, reason string) {
+			rep.Skipped = append(rep.Skipped, rightsizeSkip{Cluster: c.Cluster, Namespace: v.Namespace, VPA: v.Name, Container: container, Resource: resource, Reason: reason})
+		}
+		targets := c.Workloads[:0:0]
+		for _, w := range c.Workloads {
+			if len(autoscale.VPAForWorkload(w, []*autoscale.VPAEntity{v})) > 0 {
+				targets = append(targets, w)
+			}
+		}
+		if len(targets) != 1 {
+			skip("", "", fmt.Sprintf("its target, %s %s, is not on the cluster's configuration", targetKindLabel(v.TargetKind), v.TargetName))
+			continue
+		}
+		w := targets[0]
+		if len(obs.Recommendations) == 0 {
+			skip("", "", "it has no recommendation yet")
+			continue
+		}
+		containers := map[string]autoscale.Container{}
+		for _, ct := range w.Containers {
+			containers[ct.Name] = ct
+		}
+		for _, rec := range obs.Recommendations {
+			ct, ok := containers[rec.Container]
+			if !ok {
+				skip(rec.Container, "", fmt.Sprintf("%s %s's configuration has no such container", w.Kind, w.Name))
+				continue
+			}
+			changes, kept, err := autoscale.Size(ct, rec, opts)
+			if err != nil {
+				return nil, nil, fmt.Errorf("%s %s/%s: %w", w.Kind, w.Namespace, w.Name, err)
+			}
+			for _, r := range sortedKeys(kept) {
+				skip(rec.Container, r, kept[r])
+			}
+			if len(changes) == 0 {
+				continue
+			}
+			e := edits[w.Origin.UnitID]
+			if e == nil {
+				meta := snap.Units[w.Origin.UnitID]
+				e = &unitEdit{unitID: w.Origin.UnitID, space: w.Origin.Space, unit: w.Origin.UnitSlug, variant: meta.UpstreamRevisionNum > 0}
+				edits[w.Origin.UnitID] = e
+			}
+			for _, change := range changes {
+				row := rightsizeRow{
+					Cluster: c.Cluster, Namespace: w.Namespace, WorkloadKind: w.Kind, Workload: w.Name, VPA: v.Name,
+					Space: w.Origin.Space, Unit: w.Origin.UnitSlug, Guarded: e.variant, ResourceChange: change,
+				}
+				e.rows = append(e.rows, row)
+				rep.Changes = append(rep.Changes, row)
+			}
+		}
+	}
+	sort.SliceStable(rep.Changes, func(i, j int) bool {
+		a, b := rep.Changes[i], rep.Changes[j]
+		for _, p := range [][2]string{{a.Cluster, b.Cluster}, {a.Namespace, b.Namespace}, {a.Workload, b.Workload}, {a.Container, b.Container}, {a.Resource, b.Resource}} {
+			if p[0] != p[1] {
+				return p[0] < p[1]
+			}
+		}
+		return false
+	})
+	out := make([]*unitEdit, 0, len(edits))
+	for _, id := range sortedKeys(edits) {
+		out = append(out, edits[id])
+	}
+	return rep, out, nil
+}
+
+// expression is the set-yq expression for the Unit's changes.
+func (e *unitEdit) expression() string {
+	var parts []string
+	for _, r := range e.rows {
+		sel := fmt.Sprintf(`select(.kind == %q and .metadata.name == %q)`, r.WorkloadKind, r.Workload)
+		container := fmt.Sprintf(`%s | .spec.template.spec.containers[] | select(.name == %q) | .resources`, sel, r.Container)
+		parts = append(parts, fmt.Sprintf(`(%s.requests.%s) = %q`, container, r.Resource, r.NewRequest))
+		if r.NewLimit != "" {
+			parts = append(parts, fmt.Sprintf(`(%s.limits.%s) = %q`, container, r.Resource, r.NewLimit))
+		}
+	}
+	return strings.Join(parts, " | ")
+}
+
+// change is the Change to write the Unit with: in a Unit with an upstream, guarded
+// with Override=Upstream unless --guard named the reasons.
+func (e *unitEdit) change(ch cubapi.Change, commit write.CommitFlags) cubapi.Change {
+	if !e.variant || len(commit.Guards) > 0 {
+		return ch
+	}
+	ch.Guards = variantGuard
+	ch.Clearance = append(append(goclientnew.Clearance{}, ch.Clearance...), goclientnew.ClearanceRequirement{
+		Key: "Override", Operator: string(api.ClearanceOperatorIn), Values: []string{"Upstream"},
+	})
+	return ch
+}
+
+func printRightsizeReport(w io.Writer, rep *rightsizeReport) {
+	if len(rep.Changes) > 0 {
+		tw := tabwriter.NewWriter(w, 0, 2, 2, ' ', 0)
+		fmt.Fprintln(tw, "CLUSTER\tNAMESPACE\tWORKLOAD\tCONTAINER\tRESOURCE\tREQUEST\tLIMIT\tUNIT")
+		for _, r := range rep.Changes {
+			unit := kit.UnitLabel(r.Space, r.Unit)
+			if r.Guarded {
+				unit += " (guarded)"
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.Cluster, kit.Dash(r.Namespace), r.WorkloadKind+"/"+r.Workload,
+				r.Container, r.Resource, fromTo(r.OldRequest, r.NewRequest), fromTo(r.OldLimit, r.NewLimit), unit)
+		}
+		_ = tw.Flush()
+		fmt.Fprintln(w)
+	}
+	if len(rep.Skipped) > 0 {
+		fmt.Fprintln(w, "Left as they are:")
+		for _, s := range rep.Skipped {
+			what := s.Cluster + " " + kit.Dash(s.Namespace) + "/" + s.VPA
+			if s.Container != "" {
+				what += " container " + s.Container
+			}
+			if s.Resource != "" {
+				what += " " + s.Resource
+			}
+			fmt.Fprintf(w, "  %s: %s\n", what, s.Reason)
+		}
+		fmt.Fprintln(w)
+	}
+	summary := fmt.Sprintf("%d request(s) to change", len(rep.Changes))
+	if rep.OutOfScope > 0 {
+		summary += fmt.Sprintf("; %d observed VerticalPodAutoscaler(s) outside the filter", rep.OutOfScope)
+	}
+	kit.Fprintln(w, summary)
+}
+
+func fromTo(from, to string) string {
+	switch {
+	case to == "" && from == "":
+		return "-"
+	case to == "":
+		return from
+	case from == "":
+		return "(none) → " + to
+	}
+	return from + " → " + to
+}
+
+func targetKindLabel(kind string) string {
+	if kind == "" {
+		return "workload"
+	}
+	return kind
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}

@@ -1,6 +1,6 @@
 ---
 name: autoscale-guardrails
-description: 'Install and inspect the autoscaling enforcement pack with the cub manage autoscale CLI — a Warn=true vet-cel Trigger in the common Space that flags any HPA/ScaledObject that is pinned (min == max), added to in-scope Spaces as the autoscale guardrail group — and the tool-level basic group (cub manage guardrails install), whose validate rule (vet-schemas) schema-validates every mutation (the post-convert check for convert-keda output, since keda.sh is in the schema catalog). guardrails install (dry-run by default) and status (Units with ValidationWarnings/Gates). Use for "enforce that no HPA is pinned", "make sure converted ScaledObjects pass schema validation", "which autoscalers are flagged?". Not for read-only findings (use autoscale-findings) or fixing autoscaling (use autoscale-edit).'
+description: 'Install and inspect the autoscaling enforcement pack with the cub manage autoscale CLI — a Warn=true vet-cel Trigger in the common Space that flags any HPA/ScaledObject that is pinned (min == max), added to in-scope Spaces as the autoscale guardrail group — and the tool-level basic group (cub manage guardrails install), whose validate rule (vet-schemas) schema-validates every mutation (the post-convert check for convert-keda output, since keda.sh is in the schema catalog). guardrails install (dry-run by default) and status (Units with ValidationWarnings/Gates). It also flags a VerticalPodAutoscaler that fights an HPA, and, opted into with --check, a workload with no VPA. Use for "enforce that no HPA is pinned", "make sure converted ScaledObjects pass schema validation", "flag workloads without a VPA", "which autoscalers are flagged?". Not for read-only findings (use autoscale-findings) or fixing autoscaling (use autoscale-edit).'
 phase: act
 allowed-tools: Bash(cub manage autoscale --help) Bash(cub manage autoscale * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage autoscale guardrails) Bash(cub manage autoscale guardrails *) Bash(cub manage guardrails install *) Bash(cub manage guardrails status *) Bash(cub manage guardrails exception list *)
 ---
@@ -13,18 +13,21 @@ Turn the autoscaling anti-patterns into **enforcement** — advisory ValidationW
   - `autoscale-not-pinned` (`vet-cel`) — an HPA/ScaledObject must not have `min == max`.
   - `autoscale-min-replicas` (`vet-cel`) — an HPA keeps at least 2 replicas (`minReplicas` unset is 1).
   - `autoscale-target` (`vet-cel`) — the scale target is on the cluster, does not set `replicas` (each apply would reset the scale), and its containers request the CPU or memory a utilization metric measures. It reads the workloads of the Units released to the same Target; a Unit with no Target passes.
+  - `autoscale-vpa-hpa-conflict` (`vet-cel`) — a VerticalPodAutoscaler whose update mode is not `Off` does not size a workload an HPA or ScaledObject on its cluster scales on the same resource (cpu or memory).
+  - `autoscale-vpa-coverage` (`vet-cel`, **optional**: `install --check autoscale-vpa-coverage`) — a Deployment or StatefulSet has a VerticalPodAutoscaler on its cluster, so something recommends its requests. Fix: `ensure-vpa`, then `rightsize`. A Unit with no Target passes.
 - **`cub manage guardrails install`** — the tool-level `basic` group, opted into on its own. Among its rules:
   - `validate` (`vet-schemas`) — a resource must pass Kubernetes/CRD schema validation. This is the **post-convert check** for `convert-keda`: a committed ScaledObject fires the Mutation Trigger and is validated against `keda.sh`'s schema.
 - **`cub manage guardrails status`** — lists Units carrying autoscaling ValidationWarnings or ValidationErrors.
 
 ## Why this matters
 
-`autoscale-not-pinned` and `autoscale-min-replicas` check one resource each; `autoscale-target` also reads the workloads on the autoscaler's cluster, and re-runs when one of them changes. The manager can't set warnings directly; only a failed Trigger can. `install` is conservative: it skips Spaces that already select Triggers their own way (their own Triggers, a custom WhereTrigger, or a TriggerFilterID) rather than clobbering them — those are reported with the reason.
+`autoscale-not-pinned` and `autoscale-min-replicas` check one resource each; `autoscale-target` also reads the workloads on the autoscaler's cluster, `autoscale-vpa-hpa-conflict` the HPAs and ScaledObjects on a VPA's, and `autoscale-vpa-coverage` the VPAs on a workload's, and each re-runs when one of those changes. The manager can't set warnings directly; only a failed Trigger can. `install` is conservative: it skips Spaces that already select Triggers their own way (their own Triggers, a custom WhereTrigger, or a TriggerFilterID) rather than clobbering them — those are reported with the reason.
 
 ## When to use
 
 - "Enforce that no HPA is ever pinned." → `guardrails install` (preview), then `--commit`.
 - "Make sure converted ScaledObjects pass schema validation." → the `validate` Trigger: `cub manage guardrails install` (preview), then `--commit`.
+- "Flag every workload without a VPA (cost optimization)." → `guardrails install --check autoscale-vpa-coverage`.
 - "Which autoscalers are flagged?" → `cub manage guardrails status`.
 
 ## Do not load for

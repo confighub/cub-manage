@@ -11,7 +11,7 @@ plugin command `cub manage`, with one command group per concern:
 | `netpol`        | NetworkPolicy, reasoned about against the Namespaces, workloads and Services it covers          |
 | `workload`      | A workload's pod security context, resources, probes, operational hygiene, and availability (PodDisruptionBudgets, whether replicas are spread) |
 | `scheduling`    | The constraints the scheduler reads: where a workload may land (nodeSelector, tolerations, node affinity) and how its replicas spread (topology spread constraints, pod anti-affinity, each cluster's default spread) |
-| `autoscale`     | HorizontalPodAutoscaler and KEDA ScaledObject                                                   |
+| `autoscale`     | HorizontalPodAutoscaler, KEDA ScaledObject and VerticalPodAutoscaler, and rightsizing requests from a VPA's recommendations |
 | `observability` | Prometheus ServiceMonitor coverage and telemetry sidecars                                       |
 
 This document describes what the tool is for, how it is built, the conventions every command
@@ -499,10 +499,19 @@ recorded on Targets.
 
 ### 6.6 autoscale
 
-Reads HorizontalPodAutoscalers, KEDA ScaledObjects, the workloads they scale, and the
-PodDisruptionBudgets that select them. Findings: an autoscaler whose minimum equals its maximum, a
-Deployment or StatefulSet nothing scales, and a PodDisruptionBudget that blocks every eviction at
-the autoscaler's minimum. Fixes: `set-hpa`, `convert-keda`, and autoscaling profiles.
+Reads HorizontalPodAutoscalers, KEDA ScaledObjects, VerticalPodAutoscalers, the workloads they
+scale or size, and the PodDisruptionBudgets that select them. Findings: an autoscaler whose minimum
+equals its maximum, a Deployment or StatefulSet nothing scales, a PodDisruptionBudget that blocks
+every eviction at the autoscaler's minimum, a VPA that changes the requests of a workload an HPA
+scales on the same resource, and a VPA with no target. Fixes: `ensure-vpa`, `ensure-hpa`,
+`ensure-scaledobject`, `set-hpa`, `set-vpa`, `convert-keda`, and autoscaling profiles.
+
+`rightsize` sets containers' requests from their VPAs' recommendations. It reads no cluster: k8sbot
+copies each VPA's `status.recommendation` into a Unit of the cluster's observed Space, annotated
+with the Unit that declares the VPA, and `rightsize` follows it to the VPA, its target and the
+target's Unit. A VPA it makes runs in update mode Off, so the VPA recommends and ConfigHub stays
+the source of the requests; a request written in a variant is guarded `Override=Upstream`, as a
+per-cluster value, so promoting the base does not overwrite it.
 
 ### 6.7 observability
 
@@ -532,7 +541,7 @@ owner.
 | Container `resources`, probes, `terminationMessagePolicy`                 | `workload`      |
 | PodDisruptionBudget                                                       | `workload`      |
 | `nodeSelector`, `tolerations`, `affinity` (node, pod and pod anti-affinity), `topologySpreadConstraints` | `scheduling` |
-| HorizontalPodAutoscaler, KEDA ScaledObject; replica bounds                | `autoscale`     |
+| HorizontalPodAutoscaler, KEDA ScaledObject, VerticalPodAutoscaler; replica bounds; requests from VPA recommendations | `autoscale`     |
 | ServiceMonitor; telemetry sidecar containers                              | `observability` |
 
 `scheduling` owns every field of a pod template that the scheduler reads, because the people who

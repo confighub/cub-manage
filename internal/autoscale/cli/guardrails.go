@@ -50,6 +50,8 @@ var Pack = guardrails.Pack{
 					"'the autoscaler can scale down to ' + (has(r.spec) && has(r.spec.minReplicas) ? string(r.spec.minReplicas) : '1, as minReplicas is unset,') + ' replica'")+"]"),
 			Corresponds: []string{"SC:horizontalpodautoscaler-replicas", "KL:hpa-minimum-three-replicas"}},
 		autoscaleTarget,
+		vpaHPAConflict,
+		vpaCoverage,
 	},
 }
 
@@ -68,6 +70,12 @@ policy Space and enforced in each Space that opts into the group:
   autoscale-target        an autoscaler's target is on its cluster, does not set
                           replicas, and requests what its utilization metrics
                           measure
+  autoscale-vpa-hpa-conflict
+                          a VerticalPodAutoscaler that changes requests does not
+                          size a workload an HPA or ScaledObject scales on the
+                          same resource
+  autoscale-vpa-coverage  a Deployment or StatefulSet has a VerticalPodAutoscaler
+                          (optional: install it with --check)
 
 The rules are created with Warn=true (advisory ValidationWarnings, never blocking).
 Promote one to blocking once its warnings are worked down with:

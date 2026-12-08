@@ -13,7 +13,7 @@ import (
 )
 
 // analyzers are the analyzers findings runs, which --analyzer names.
-var analyzers = []string{"pinned-autoscaler", "pdb-blocks-min-scale", "missing-autoscaler"}
+var analyzers = []string{"pinned-autoscaler", "pdb-blocks-min-scale", "vpa-hpa-conflict", "vpa-no-target", "missing-autoscaler"}
 
 func newFindingsCmd() *cobra.Command {
 	var output string
@@ -28,7 +28,13 @@ func newFindingsCmd() *cobra.Command {
   pdb-blocks-min-scale  (medium) a PodDisruptionBudget whose minAvailable blocks all
                         voluntary eviction when the workload is at its autoscaler's
                         minReplicas
-  missing-autoscaler         (low) a Deployment or StatefulSet no autoscaler targets
+  vpa-hpa-conflict      (medium) a VerticalPodAutoscaler that changes the requests of
+                        a workload an HPA or ScaledObject scales on the same resource,
+                        so the two chase each other
+  vpa-no-target         (medium) a VerticalPodAutoscaler whose target is not on its
+                        cluster
+  missing-autoscaler    (low) a Deployment or StatefulSet no HPA or ScaledObject
+                        targets
 
 Canonical base and policy Spaces are excluded from analysis.
 

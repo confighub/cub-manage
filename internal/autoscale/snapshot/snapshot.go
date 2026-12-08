@@ -37,8 +37,9 @@ type Snapshot struct {
 	Filter string `json:"filter,omitempty"`
 }
 
-// loader names the resource types the autoscaling model needs: the autoscalers, their scale
-// targets, and the PodDisruptionBudgets that can block a scale-down.
+// loader names the resource types the autoscaling model needs: the autoscalers, the
+// VerticalPodAutoscalers, their targets, and the PodDisruptionBudgets that can block a
+// scale-down.
 var loader = cubapi.SnapshotLoader[autoscale.FleetResource]{
 	ResourceTypes: []string{
 		"autoscaling/v1/HorizontalPodAutoscaler",
@@ -46,6 +47,7 @@ var loader = cubapi.SnapshotLoader[autoscale.FleetResource]{
 		"autoscaling/v2beta1/HorizontalPodAutoscaler",
 		"autoscaling/v2beta2/HorizontalPodAutoscaler",
 		"keda.sh/v1alpha1/ScaledObject",
+		"autoscaling.k8s.io/v1/VerticalPodAutoscaler",
 		"apps/v1/Deployment",
 		"apps/v1/StatefulSet",
 		"policy/v1/PodDisruptionBudget",

@@ -12,6 +12,7 @@ import (
 	"github.com/confighub/sdk/core/cubapi"
 	"github.com/confighub/sdk/managerkit/write"
 
+	"github.com/confighub/cub-manage/internal/autoscale"
 	"github.com/confighub/cub-manage/internal/cub"
 	"github.com/confighub/cub-manage/internal/kit"
 )
@@ -34,8 +35,8 @@ func newSetHPACmd() *cobra.Command {
 
 At least one flag is required. --cpu / --memory replace spec.metrics with the
 given Resource utilization target(s); --min / --max only touch the replica bounds.
-To add an HPA to a workload that has none, or to convert an HPA to KEDA, see
-'convert-keda'. Dry-run unless --commit --change-desc; never bypasses ValidationErrors.`,
+To add an HPA to a workload that has none see 'ensure-hpa'; to convert an HPA to
+KEDA, 'convert-keda'. Dry-run unless --commit --change-desc; never bypasses ValidationErrors.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			flags := cmd.Flags()
@@ -61,7 +62,7 @@ To add an HPA to a workload that has none, or to convert an HPA to KEDA, see
 			if err != nil {
 				return err
 			}
-			return runYQ(cmd, "set-hpa", args[0], expr, ch, output)
+			return runYQ(cmd, "set-hpa", args[0], expr, cub.HPAResourceTypes, ch, output)
 		},
 	}
 	kit.AddOutputFlag(cmd, &output)
@@ -93,8 +94,9 @@ func resourceMetricEntry(name string, pct int) string {
 	return fmt.Sprintf(`{"type": "Resource", "resource": {"name": %q, "target": {"type": "Utilization", "averageUtilization": %d}}}`, name, pct)
 }
 
-// runYQ resolves the target and applies a set-yq expression, dry-run or commit.
-func runYQ(cmd *cobra.Command, command, target, expr string, ch cubapi.Change, output string) error {
+// runYQ resolves the target and applies a set-yq expression to its resources of
+// the given types, dry-run or commit.
+func runYQ(cmd *cobra.Command, command, target, expr string, types []string, ch cubapi.Change, output string) error {
 	client, err := cub.Preflight(cmd.Context())
 	if err != nil {
 		return err
@@ -103,9 +105,89 @@ func runYQ(cmd *cobra.Command, command, target, expr string, ch cubapi.Change, o
 	if err != nil {
 		return err
 	}
-	res, err := cub.MutateUnitYQ(cmd.Context(), client, expr, cub.WhereResourceTypes(cub.HPAResourceTypes...), ref.Selector(), ch)
+	res, err := cub.MutateUnitYQ(cmd.Context(), client, expr, cub.WhereResourceTypes(types...), ref.Selector(), ch)
 	if err != nil {
 		return err
 	}
 	return write.ReportMutations(cmd, command, ref.SpaceSlug, ch.DryRun(), output, res)
+}
+
+// newSetVPACmd edits an existing VerticalPodAutoscaler Unit's update mode and the
+// bounds of what it recommends.
+func newSetVPACmd() *cobra.Command {
+	var output, mode string
+	var bounds vpaBounds
+	var commit write.CommitFlags
+	cmd := &cobra.Command{
+		Use:   "set-vpa <space>/<unit>",
+		Short: "Edit a VerticalPodAutoscaler's update mode and recommendation bounds",
+		Long: `set-vpa edits an existing VerticalPodAutoscaler Unit:
+
+  --mode MODE                  set spec.updatePolicy.updateMode (Off only recommends)
+  --min-cpu, --min-memory      the lowest request to recommend for any container
+  --max-cpu, --max-memory      the highest request to recommend for any container
+  --controlled-resources LIST  recommend only cpu, only memory, or both
+
+The bounds are those of the "*" container policy, which is added if the VPA has
+none; a policy for one container by name is left as it is. At least one flag is
+required. To add a VPA to a workload that has none see 'ensure-vpa'. Dry-run
+unless --commit --change-desc; never bypasses ValidationErrors.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if cmd.Flags().Changed("mode") {
+				if err := validMode(mode); err != nil {
+					return err
+				}
+			}
+			if err := bounds.validate(); err != nil {
+				return err
+			}
+			expr := setVPAExpression(cmd.Flags().Changed("mode"), mode, bounds)
+			if expr == "" {
+				return fmt.Errorf("nothing to change: pass at least one of --mode, --min-cpu, --min-memory, --max-cpu, --max-memory, --controlled-resources")
+			}
+			ch, err := commit.Change(fmt.Sprintf("set VPA mode/bounds on %s", args[0]))
+			if err != nil {
+				return err
+			}
+			return runYQ(cmd, "set-vpa", args[0], expr, autoscale.VPAResourceTypes, ch, output)
+		},
+	}
+	kit.AddOutputFlag(cmd, &output)
+	commit.Bind(cmd)
+	cmd.Flags().StringVar(&mode, "mode", "", "updateMode: "+strings.Join(vpaUpdateModes, ", "))
+	bounds.bind(cmd)
+	return cmd
+}
+
+// setVPAExpression is the set-yq expression for set-vpa's flags, or "" when they
+// change nothing.
+func setVPAExpression(setMode bool, mode string, b vpaBounds) string {
+	var parts []string
+	if setMode {
+		parts = append(parts, fmt.Sprintf(".spec.updatePolicy.updateMode = %q", mode))
+	}
+	const all = `(.spec.resourcePolicy.containerPolicies[] | select(.containerName == "*")`
+	var policy []string
+	for _, q := range []struct{ field, resource, value string }{
+		{"minAllowed", "cpu", b.minCPU}, {"minAllowed", "memory", b.minMemory},
+		{"maxAllowed", "cpu", b.maxCPU}, {"maxAllowed", "memory", b.maxMemory},
+	} {
+		if q.value != "" {
+			policy = append(policy, fmt.Sprintf("%s | .%s.%s) = %q", all, q.field, q.resource, q.value))
+		}
+	}
+	if len(b.controlled) > 0 {
+		quoted := make([]string, len(b.controlled))
+		for i, r := range b.controlled {
+			quoted[i] = fmt.Sprintf("%q", r)
+		}
+		policy = append(policy, fmt.Sprintf("%s | .controlledResources) = [%s]", all, strings.Join(quoted, ", ")))
+	}
+	if len(policy) > 0 {
+		parts = append(parts, `.spec.resourcePolicy.containerPolicies |= ((. // []) | `+
+			`(select(any_c(.containerName == "*")) // (. + [{"containerName": "*"}])))`)
+		parts = append(parts, policy...)
+	}
+	return strings.Join(parts, " | ")
 }
