@@ -10,6 +10,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strings"
 	"text/tabwriter"
@@ -49,6 +50,19 @@ type rightsizeRow struct {
 	autoscale.ResourceChange
 }
 
+// runtimeRow is a runtime setting of a container brought in step with its new
+// limits, or, with no New, one to look at.
+type runtimeRow struct {
+	Cluster      string `json:"cluster"`
+	Namespace    string `json:"namespace,omitempty"`
+	WorkloadKind string `json:"workloadKind"`
+	Workload     string `json:"workload"`
+	Space        string `json:"space"`
+	Unit         string `json:"unit"`
+	Guarded      bool   `json:"guarded,omitempty"`
+	autoscale.RuntimeChange
+}
+
 // rightsizeSkip is a VerticalPodAutoscaler, container or resource left as it is,
 // and why.
 type rightsizeSkip struct {
@@ -62,6 +76,7 @@ type rightsizeSkip struct {
 
 type rightsizeReport struct {
 	Changes []rightsizeRow  `json:"changes"`
+	Runtime []runtimeRow    `json:"runtime,omitempty"`
 	Skipped []rightsizeSkip `json:"skipped,omitempty"`
 	// OutOfScope counts the observed VPAs declared by Units the filter leaves out.
 	OutOfScope int           `json:"outOfScope,omitempty"`
@@ -77,6 +92,7 @@ type unitEdit struct {
 	unit    string
 	variant bool
 	rows    []rightsizeRow
+	runtime []runtimeRow
 }
 
 func newRightsizeCmd() *cobra.Command {
@@ -84,6 +100,7 @@ func newRightsizeCmd() *cobra.Command {
 	var resources []string
 	var tolerance int
 	var limitFactor float64
+	var includeScaled bool
 	var filter kit.FilterFlags
 	var commit write.CommitFlags
 	cmd := &cobra.Command{
@@ -108,6 +125,23 @@ given none; --limit-factor sets every limit to the request times the factor
 instead. --resources narrows the change to cpu or memory. A container the
 workload's configuration does not have, such as one injected on the cluster, is
 skipped.
+
+A process told its own size does not follow its limits, so rightsize reads
+what each container's process is told, from its environment and command line.
+A JVM with a maximum heap (-Xmx or -XX:MaxHeapSize, in JAVA_TOOL_OPTIONS,
+JDK_JAVA_OPTIONS, JAVA_OPTS or the command line) keeps a memory limit its heap
+is at most 75% of, since usage at normal load says nothing of how far the heap
+grows; the heap itself is reported, not changed. A GOMEMLIMIT keeps its ratio to
+the memory limit (90% if it had none), and a GOMAXPROCS that was the CPU limit
+rounded up stays so. Settings in an environment variable set from a ConfigMap
+or Secret are not seen.
+
+An HPA or ScaledObject that scales a workload on cpu or memory utilization
+measures it against the requests, so a new request moves the usage at which it
+scales: lowering the request of a workload scaled on cpu at 70% makes it scale
+out sooner, and raising it later. Such a resource is left as it is, and
+reported; --include-scaled sizes it anyway, and reports where it now scales.
+Retune the autoscaler's target with it ('set-hpa').
 
 Each Unit's changes are one Revision. In a Unit with an upstream, such as a
 variant's, the new values are guarded with Override=Upstream, so a promotion
@@ -147,7 +181,7 @@ publishes a Release.`,
 			if err != nil {
 				return err
 			}
-			rep, edits, err := planRightsize(cmd.Context(), client, snap, opts, clusterFilter, namespaceFilter)
+			rep, edits, err := planRightsize(cmd.Context(), client, snap, opts, includeScaled, clusterFilter, namespaceFilter)
 			if err != nil {
 				return err
 			}
@@ -184,6 +218,7 @@ publishes a Release.`,
 	cmd.Flags().StringSliceVar(&resources, "resources", []string{"cpu", "memory"}, "the resources to size: cpu, memory or both")
 	cmd.Flags().IntVar(&tolerance, "tolerance", 10, "leave a request within this percent of the recommendation as it is")
 	cmd.Flags().Float64Var(&limitFactor, "limit-factor", 0, "set each limit to the request times this factor (default: keep each limit's ratio to its request)")
+	cmd.Flags().BoolVar(&includeScaled, "include-scaled", false, "also size the requests an HPA or ScaledObject measures utilization against, which moves where it scales")
 	return cmd
 }
 
@@ -193,7 +228,7 @@ var workloadResourceTypes = []string{"apps/v1/Deployment", "apps/v1/StatefulSet"
 
 // planRightsize matches each observed VerticalPodAutoscaler to its declaration
 // in the snapshot and its target, and sizes the target's containers.
-func planRightsize(ctx context.Context, client *cubapi.Client, snap *snapshot.Snapshot, opts autoscale.SizeOptions, clusterFilter, namespaceFilter string) (*rightsizeReport, []*unitEdit, error) {
+func planRightsize(ctx context.Context, client *cubapi.Client, snap *snapshot.Snapshot, opts autoscale.SizeOptions, includeScaled bool, clusterFilter, namespaceFilter string) (*rightsizeReport, []*unitEdit, error) {
 	type declared struct {
 		vpa     *autoscale.VPAEntity
 		cluster *autoscale.ClusterAutoscale
@@ -272,9 +307,26 @@ func planRightsize(ctx context.Context, client *cubapi.Client, snap *snapshot.Sn
 				skip(rec.Container, "", fmt.Sprintf("%s %s's configuration has no such container", w.Kind, w.Name))
 				continue
 			}
-			changes, kept, err := autoscale.Size(ct, rec, opts)
+			scaledOn := autoscale.ScalingOnRequests(w, ct.Name, c.Autoscalers)
+			copts := opts
+			if !includeScaled && len(scaledOn) > 0 {
+				copts.Resources = nil
+				for _, r := range opts.Resources {
+					if s, ok := scaledOn[r]; ok {
+						skip(rec.Container, r, s.Describe()+", so a new request would move where it scales (--include-scaled sizes it anyway)")
+						continue
+					}
+					copts.Resources = append(copts.Resources, r)
+				}
+			}
+			changes, kept, err := autoscale.Size(ct, rec, copts)
 			if err != nil {
 				return nil, nil, fmt.Errorf("%s %s/%s: %w", w.Kind, w.Namespace, w.Name, err)
+			}
+			for i, ch := range changes {
+				if s, ok := scaledOn[ch.Resource]; ok {
+					changes[i].Note = joinNotes(ch.Note, s.NoteFor(ch))
+				}
 			}
 			for _, r := range sortedKeys(kept) {
 				skip(rec.Container, r, kept[r])
@@ -295,6 +347,16 @@ func planRightsize(ctx context.Context, client *cubapi.Client, snap *snapshot.Sn
 				}
 				e.rows = append(e.rows, row)
 				rep.Changes = append(rep.Changes, row)
+			}
+			for _, rc := range autoscale.RuntimeChanges(ct, changes) {
+				row := runtimeRow{
+					Cluster: c.Cluster, Namespace: w.Namespace, WorkloadKind: w.Kind, Workload: w.Name,
+					Space: w.Origin.Space, Unit: w.Origin.UnitSlug, Guarded: e.variant && rc.New != "", RuntimeChange: rc,
+				}
+				if rc.New != "" {
+					e.runtime = append(e.runtime, row)
+				}
+				rep.Runtime = append(rep.Runtime, row)
 			}
 		}
 	}
@@ -324,6 +386,11 @@ func (e *unitEdit) expression() string {
 		if r.NewLimit != "" {
 			parts = append(parts, fmt.Sprintf(`(%s.limits.%s) = %q`, container, r.Resource, r.NewLimit))
 		}
+	}
+	for _, r := range e.runtime {
+		sel := fmt.Sprintf(`select(.kind == %q and .metadata.name == %q)`, r.WorkloadKind, r.Workload)
+		parts = append(parts, fmt.Sprintf(`(%s | .spec.template.spec.containers[] | select(.name == %q) | .env[] | select(.name == %q) | .value) = %q`,
+			sel, r.Container, r.Setting, r.New))
 	}
 	return strings.Join(parts, " | ")
 }
@@ -355,6 +422,26 @@ func printRightsizeReport(w io.Writer, rep *rightsizeReport) {
 		}
 		_ = tw.Flush()
 		fmt.Fprintln(w)
+		for _, r := range rep.Changes {
+			if r.Note != "" {
+				fmt.Fprintf(w, "%s %s/%s container %s %s: %s\n", r.Cluster, kit.Dash(r.Namespace), r.Workload, r.Container, r.Resource, r.Note)
+			}
+		}
+		if slices.ContainsFunc(rep.Changes, func(r rightsizeRow) bool { return r.Note != "" }) {
+			fmt.Fprintln(w)
+		}
+	}
+	if len(rep.Runtime) > 0 {
+		fmt.Fprintln(w, "Runtime settings:")
+		for _, r := range rep.Runtime {
+			what := fmt.Sprintf("%s %s/%s container %s %s (%s)", r.Cluster, kit.Dash(r.Namespace), r.Workload, r.Container, r.Old, r.Source)
+			if r.New != "" {
+				fmt.Fprintf(w, "  %s → %s=%s\n", what, r.Setting, r.New)
+			} else {
+				fmt.Fprintf(w, "  %s: %s\n", what, r.Note)
+			}
+		}
+		fmt.Fprintln(w)
 	}
 	if len(rep.Skipped) > 0 {
 		fmt.Fprintln(w, "Left as they are:")
@@ -375,6 +462,13 @@ func printRightsizeReport(w io.Writer, rep *rightsizeReport) {
 		summary += fmt.Sprintf("; %d observed VerticalPodAutoscaler(s) outside the filter", rep.OutOfScope)
 	}
 	kit.Fprintln(w, summary)
+}
+
+func joinNotes(a, b string) string {
+	if a == "" {
+		return b
+	}
+	return a + "; " + b
 }
 
 func fromTo(from, to string) string {

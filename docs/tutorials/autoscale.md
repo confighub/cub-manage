@@ -208,6 +208,33 @@ Left as they are:
 3 request(s) to change
 ```
 
+A process told its own size does not follow its limits, so `rightsize` reads
+each container's env and command line. A JVM with `-Xmx` keeps a memory limit
+its heap is at most 75% of, since the usage the VPA saw at normal load says
+nothing of how far the heap grows; `GOMEMLIMIT` keeps its ratio to the memory
+limit, and a `GOMAXPROCS` that was the CPU limit rounded up stays so. For a JVM
+at `-Xmx384m` whose memory the VPA puts at 200Mi:
+
+```console
+CLUSTER  NAMESPACE  WORKLOAD              CONTAINER  RESOURCE  REQUEST        LIMIT          UNIT
+prod-1   shop       Deployment/adservice  server     memory    400Mi → 200Mi  600Mi → 512Mi  vpa-prod/adservice (guarded)
+
+prod-1 shop/adservice container server memory: limit kept at 512Mi, so the JVM's -Xmx384m heap (env JAVA_TOOL_OPTIONS) is at most 75% of it
+
+Runtime settings:
+  prod-1 shop/adservice container server -Xmx384m (env JAVA_TOOL_OPTIONS): the heap stays 384Mi whatever the limit; -XX:MaxRAMPercentage=75 in place of -Xmx384m would size it from the limit
+```
+
+An HPA or ScaledObject scaling a workload on cpu or memory utilization measures
+it against the requests, so a lower request makes it scale out sooner. Such a
+resource is left as it is, and reported; `--include-scaled` sizes it anyway, with
+a note of where the autoscaler now scales:
+
+```console
+Left as they are:
+  prod-1 shop/frontend container server cpu: HorizontalPodAutoscaler frontend scales it on cpu utilization at 70% of the pod's requests, so a new request would move where it scales (--include-scaled sizes it anyway)
+```
+
 `vpa-prod/web` is a variant, so the new requests are guarded `Override=Upstream`:
 a later change to them in the base is withheld from it, as a conflict, rather
 than overwriting the cluster's own size. A VPA in any mode but `Off` beside an
@@ -233,7 +260,9 @@ Applied — guardrail group "autoscale" in policy Space "common"
 `autoscale-not-pinned` (`vet-cel`) flags any HPA/ScaledObject with `min == max`;
 `autoscale-vpa-hpa-conflict` a VPA that fights an HPA. The optional
 `autoscale-vpa-coverage`, installed with `--check autoscale-vpa-coverage`, flags
-a Deployment or StatefulSet that no VPA on its cluster sizes.
+a Deployment or StatefulSet that no VPA on its cluster sizes. The optional
+`autoscale-runtime-memory` flags a container whose JVM heap is over 75% of its
+memory limit, or whose `GOMEMLIMIT` is over it, however the limit got there.
 
 Schema validation is not autoscaling's: the tool-level `basic` group's
 `validate` rule (`vet-schemas`) validates every mutation against the

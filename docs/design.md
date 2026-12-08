@@ -511,7 +511,14 @@ copies each VPA's `status.recommendation` into a Unit of the cluster's observed 
 with the Unit that declares the VPA, and `rightsize` follows it to the VPA, its target and the
 target's Unit. A VPA it makes runs in update mode Off, so the VPA recommends and ConfigHub stays
 the source of the requests; a request written in a variant is guarded `Override=Upstream`, as a
-per-cluster value, so promoting the base does not overwrite it.
+per-cluster value, so promoting the base does not overwrite it. Runtimes that are told their own
+size do not follow the limits, so `rightsize` reads them from each container's env and command
+line: a JVM's explicit heap keeps the memory limit at least a third above it, and `GOMEMLIMIT`
+and a `GOMAXPROCS` that followed the CPU limit are rewritten with the limits. The optional
+`autoscale-runtime-memory` check flags a heap or `GOMEMLIMIT` that does not fit, however the
+limit got there. An HPA or ScaledObject on cpu or memory utilization measures it against the
+requests, so `rightsize` leaves such a resource as it is unless told otherwise
+(`--include-scaled`), and then reports where the autoscaler now scales.
 
 ### 6.7 observability
 

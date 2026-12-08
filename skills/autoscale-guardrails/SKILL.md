@@ -14,6 +14,7 @@ Turn the autoscaling anti-patterns into **enforcement** — advisory ValidationW
   - `autoscale-min-replicas` (`vet-cel`) — an HPA keeps at least 2 replicas (`minReplicas` unset is 1).
   - `autoscale-target` (`vet-cel`) — the scale target is on the cluster, does not set `replicas` (each apply would reset the scale), and its containers request the CPU or memory a utilization metric measures. It reads the workloads of the Units released to the same Target; a Unit with no Target passes.
   - `autoscale-vpa-hpa-conflict` (`vet-cel`) — a VerticalPodAutoscaler whose update mode is not `Off` does not size a workload an HPA or ScaledObject on its cluster scales on the same resource (cpu or memory).
+  - `autoscale-runtime-memory` (`vet-cel`, **optional**: `install --check autoscale-runtime-memory`) — a container's process fits its memory limit: a JVM maximum heap (`-Xmx`/`-XX:MaxHeapSize` in `JAVA_TOOL_OPTIONS`, `JDK_JAVA_OPTIONS`, `JAVA_OPTS` or the command line) is at most 75% of the limit, and a `GOMEMLIMIT` is no more than it. Otherwise the container is killed when its heap grows under load. Fix: raise the limit or lower the setting; `rightsize` keeps them in step.
   - `autoscale-vpa-coverage` (`vet-cel`, **optional**: `install --check autoscale-vpa-coverage`) — a Deployment or StatefulSet has a VerticalPodAutoscaler on its cluster, so something recommends its requests. Fix: `ensure-vpa`, then `rightsize`. A Unit with no Target passes.
 - **`cub manage guardrails install`** — the tool-level `basic` group, opted into on its own. Among its rules:
   - `validate` (`vet-schemas`) — a resource must pass Kubernetes/CRD schema validation. This is the **post-convert check** for `convert-keda`: a committed ScaledObject fires the Mutation Trigger and is validated against `keda.sh`'s schema.
@@ -28,6 +29,7 @@ Turn the autoscaling anti-patterns into **enforcement** — advisory ValidationW
 - "Enforce that no HPA is ever pinned." → `guardrails install` (preview), then `--commit`.
 - "Make sure converted ScaledObjects pass schema validation." → the `validate` Trigger: `cub manage guardrails install` (preview), then `--commit`.
 - "Flag every workload without a VPA (cost optimization)." → `guardrails install --check autoscale-vpa-coverage`.
+- "Catch Java services whose heap doesn't fit their limit." → `guardrails install --check autoscale-runtime-memory`.
 - "Which autoscalers are flagged?" → `cub manage guardrails status`.
 
 ## Do not load for

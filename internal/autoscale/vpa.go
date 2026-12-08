@@ -6,6 +6,7 @@ package autoscale
 import (
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 
 	api "github.com/confighub/sdk/core/function/api"
@@ -48,6 +49,9 @@ type Container struct {
 	Name     string            `json:"name"`
 	Requests map[string]string `json:"requests,omitempty"`
 	Limits   map[string]string `json:"limits,omitempty"`
+	// Runtime is what the container's process is told of its own memory and CPU,
+	// when anything is.
+	Runtime *Runtime `json:"runtime,omitempty"`
 }
 
 func parseVPA(name, namespace string, spec map[string]any, origin ResourceOrigin) *VPAEntity {
@@ -98,6 +102,7 @@ func parseContainers(template map[string]any) []Container {
 			Name:     name,
 			Requests: quantityMap(resources["requests"]),
 			Limits:   quantityMap(resources["limits"]),
+			Runtime:  parseRuntime(cr),
 		})
 	}
 	return out
@@ -245,4 +250,124 @@ func intersect(a, b []string) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// UtilizationMetric is an autoscaler's metric on a resource's utilization: its
+// usage as a percent of the request, of one container or, with no Container, of
+// all the pod's containers together.
+type UtilizationMetric struct {
+	Resource  string `json:"resource"`
+	Container string `json:"container,omitempty"`
+	// Percent is the target utilization, when it is given as a number.
+	Percent int `json:"percent,omitempty"`
+}
+
+// hpaUtilization are an HPA's utilization metrics: Resource and ContainerResource
+// metrics whose target is a Utilization, and v1's targetCPUUtilizationPercentage.
+func hpaUtilization(spec map[string]any) []UtilizationMetric {
+	var out []UtilizationMetric
+	if p, ok := spec["targetCPUUtilizationPercentage"]; ok {
+		out = append(out, UtilizationMetric{Resource: "cpu", Percent: percent(p)})
+	}
+	for _, m := range asArray(spec["metrics"]) {
+		mr, ok := asRecord(m)
+		if !ok {
+			continue
+		}
+		t, _ := asString(mr["type"])
+		var src map[string]any
+		switch t {
+		case "Resource":
+			src, _ = asRecord(mr["resource"])
+		case "ContainerResource":
+			src, _ = asRecord(mr["containerResource"])
+		default:
+			continue
+		}
+		target, _ := asRecord(src["target"])
+		if tt, _ := asString(target["type"]); tt != "Utilization" {
+			continue
+		}
+		name, _ := asString(src["name"])
+		container, _ := asString(src["container"])
+		out = append(out, UtilizationMetric{Resource: name, Container: container, Percent: percent(target["averageUtilization"])})
+	}
+	return out
+}
+
+// scaledObjectUtilization are a ScaledObject's cpu and memory triggers on
+// utilization, KEDA's default metricType.
+func scaledObjectUtilization(spec map[string]any) []UtilizationMetric {
+	var out []UtilizationMetric
+	for _, tr := range asArray(spec["triggers"]) {
+		r, ok := asRecord(tr)
+		if !ok {
+			continue
+		}
+		t, _ := asString(r["type"])
+		if t != "cpu" && t != "memory" {
+			continue
+		}
+		if mt, _ := asString(r["metricType"]); mt != "" && mt != "Utilization" {
+			continue
+		}
+		md, _ := asRecord(r["metadata"])
+		container, _ := asString(md["containerName"])
+		out = append(out, UtilizationMetric{Resource: t, Container: container, Percent: percent(md["value"])})
+	}
+	return out
+}
+
+// percent is a whole-number percent written as a number or a string, or 0.
+func percent(v any) int {
+	if f, ok := v.(float64); ok {
+		return int(f)
+	}
+	n, _ := strconv.Atoi(strings.TrimSpace(asScalarString(v)))
+	return n
+}
+
+// UtilizationScaling is an autoscaler that scales a workload on the utilization
+// of a resource, measured against a container's request.
+type UtilizationScaling struct {
+	Autoscaler *Autoscaler
+	UtilizationMetric
+}
+
+// ScalingOnRequests returns, by resource, the autoscalers that scale w on the
+// utilization of a resource the container requests, so that changing the
+// request moves the usage at which they scale.
+func ScalingOnRequests(w *WorkloadEntity, container string, autoscalers []*Autoscaler) map[string]UtilizationScaling {
+	out := map[string]UtilizationScaling{}
+	for _, a := range autoscalers {
+		kind := a.TargetKind
+		if kind == "" && a.Kind == KindScaledObject {
+			kind = "Deployment"
+		}
+		if a.Namespace != w.Namespace || a.TargetName != w.Name || kind != w.Kind {
+			continue
+		}
+		for _, m := range a.Utilization {
+			if m.Container != "" && m.Container != container {
+				continue
+			}
+			if _, seen := out[m.Resource]; !seen {
+				out[m.Resource] = UtilizationScaling{Autoscaler: a, UtilizationMetric: m}
+			}
+		}
+	}
+	return out
+}
+
+// Describe says how the autoscaler scales on the resource, for a report.
+func (s UtilizationScaling) Describe() string {
+	of := "its request"
+	if s.Container == "" {
+		of = "the pod's requests"
+	}
+	target := ""
+	if s.Percent > 0 {
+		target = fmt.Sprintf(" at %d%%", s.Percent)
+	}
+	return fmt.Sprintf("%s %s scales it on %s utilization%s of %s", s.Autoscaler.Kind, s.Autoscaler.Name, s.Resource, target, of)
 }

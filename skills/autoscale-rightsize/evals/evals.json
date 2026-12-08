@@ -28,6 +28,20 @@
       "prompt": "Only trim CPU requests, and leave some headroom.",
       "expected_output": "Previews `cub manage autoscale rightsize --resources cpu --use upperBound` (scoped as the user says) and commits only after review.",
       "files": []
+    },
+    {
+      "id": 5,
+      "name": "jvm-heap",
+      "prompt": "Rightsize the shop in prod-eu-1. The ad service is Java.",
+      "expected_output": "Previews `rightsize` scoped to the cluster, points out the note that the ad service's memory limit was kept at least a third above its -Xmx heap rather than cut with the request, and the suggestion to size the heap with -XX:MaxRAMPercentage; does not lower the limit by hand below the heap. Commits only after the user agrees.",
+      "files": []
+    },
+    {
+      "id": 6,
+      "name": "hpa-on-cpu",
+      "prompt": "The frontend's VPA says it needs 40m of CPU but it requests 500m. Cut it.",
+      "expected_output": "Previews `rightsize`, sees the frontend's cpu left as it is because its HPA scales on cpu utilization of the request, and explains that cutting the request to 40m would make it scale out at 28m a pod instead of 350m. Offers `--include-scaled` together with retuning the HPA's target (`set-hpa`) or an AverageValue target, and does not cut the request alone without the user agreeing to the scaling change.",
+      "files": []
     }
   ]
 }

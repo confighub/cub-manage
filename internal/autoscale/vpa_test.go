@@ -6,6 +6,8 @@ package autoscale
 import (
 	"reflect"
 	"testing"
+
+	"sigs.k8s.io/yaml"
 )
 
 func vpaJSON(name, target, mode string) string {
@@ -101,5 +103,61 @@ func TestFindingsVPANoTarget(t *testing.T) {
 	}
 	if !reflect.DeepEqual(names, []string{"api-vpa"}) {
 		t.Errorf("vpa-no-target on %v, want [api-vpa]", names)
+	}
+}
+
+func TestScalingOnRequests(t *testing.T) {
+	var hpa, scaledObject map[string]any
+	if err := yaml.Unmarshal([]byte(`
+metrics:
+- {type: Resource, resource: {name: cpu, target: {type: Utilization, averageUtilization: 70}}}
+- {type: Resource, resource: {name: memory, target: {type: AverageValue, averageValue: 500Mi}}}
+- {type: ContainerResource, containerResource: {name: memory, container: sidecar, target: {type: Utilization, averageUtilization: 80}}}
+- {type: Pods, pods: {metric: {name: rps}}}
+`), &hpa); err != nil {
+		t.Fatal(err)
+	}
+	if err := yaml.Unmarshal([]byte(`
+triggers:
+- {type: cpu, metadata: {value: "60"}}
+- {type: memory, metricType: AverageValue, metadata: {value: "512"}}
+`), &scaledObject); err != nil {
+		t.Fatal(err)
+	}
+	gotHPA := hpaUtilization(hpa)
+	wantHPA := []UtilizationMetric{{Resource: "cpu", Percent: 70}, {Resource: "memory", Container: "sidecar", Percent: 80}}
+	if !reflect.DeepEqual(gotHPA, wantHPA) {
+		t.Errorf("hpaUtilization: got %+v, want %+v", gotHPA, wantHPA)
+	}
+	if got := hpaUtilization(map[string]any{"targetCPUUtilizationPercentage": float64(50)}); !reflect.DeepEqual(got, []UtilizationMetric{{Resource: "cpu", Percent: 50}}) {
+		t.Errorf("v1: got %+v", got)
+	}
+	gotSO := scaledObjectUtilization(scaledObject)
+	if !reflect.DeepEqual(gotSO, []UtilizationMetric{{Resource: "cpu", Percent: 60}}) {
+		t.Errorf("scaledObjectUtilization: got %+v", gotSO)
+	}
+
+	web := &WorkloadEntity{Kind: "Deployment", Name: "web", Namespace: "shop"}
+	autoscalers := []*Autoscaler{
+		{Kind: KindHPA, Name: "web", Namespace: "shop", TargetKind: "Deployment", TargetName: "web", Utilization: wantHPA},
+		{Kind: KindHPA, Name: "api", Namespace: "shop", TargetKind: "Deployment", TargetName: "api", Utilization: wantHPA},
+	}
+	app := ScalingOnRequests(web, "app", autoscalers)
+	if len(app) != 1 || app["cpu"].Autoscaler.Name != "web" {
+		t.Errorf("app: got %+v", app)
+	}
+	if sidecar := ScalingOnRequests(web, "sidecar", autoscalers); len(sidecar) != 2 || sidecar["memory"].Container != "sidecar" {
+		t.Errorf("sidecar: got %+v", sidecar)
+	}
+	// A ScaledObject targets a Deployment unless it names another kind.
+	so := []*Autoscaler{{Kind: KindScaledObject, Name: "web", Namespace: "shop", TargetName: "web", Utilization: gotSO}}
+	if got := ScalingOnRequests(web, "app", so); len(got) != 1 {
+		t.Errorf("ScaledObject: got %+v", got)
+	}
+
+	note := app["cpu"].NoteFor(ResourceChange{Container: "app", Resource: "cpu", OldRequest: "500m", NewRequest: "50m"})
+	want := "HorizontalPodAutoscaler web scales it on cpu utilization at 70% of the pod's requests, so it now scales out at 35m of cpu a pod from this container, where it did at 350m"
+	if note != want {
+		t.Errorf("note:\n got %s\nwant %s", note, want)
 	}
 }

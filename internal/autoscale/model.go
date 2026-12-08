@@ -61,8 +61,11 @@ type Autoscaler struct {
 	Min        *int64         `json:"min,omitempty"`
 	Max        *int64         `json:"max,omitempty"`
 	// ResourceMetrics are the container resources (cpu, memory) it scales on.
-	ResourceMetrics []string       `json:"resourceMetrics,omitempty"`
-	Origin          ResourceOrigin `json:"origin"`
+	ResourceMetrics []string `json:"resourceMetrics,omitempty"`
+	// Utilization are its metrics on a resource's utilization, which is measured
+	// against the containers' requests.
+	Utilization []UtilizationMetric `json:"utilization,omitempty"`
+	Origin      ResourceOrigin      `json:"origin"`
 }
 
 // Pinned reports whether the autoscaler can't actually scale (min == max, both set).
@@ -144,6 +147,7 @@ func BuildFleet(resources []FleetResource) map[string]*ClusterAutoscale {
 				TargetKind: tKind, TargetName: tName,
 				Min: intPtr(spec["minReplicas"]), Max: intPtr(spec["maxReplicas"]),
 				ResourceMetrics: hpaResourceMetrics(spec),
+				Utilization:     hpaUtilization(spec),
 				Origin:          fr.Origin,
 			})
 		case kind == "ScaledObject" && strings.HasPrefix(apiVersion, "keda.sh/"):
@@ -155,6 +159,7 @@ func BuildFleet(resources []FleetResource) map[string]*ClusterAutoscale {
 				TargetKind: tKind, TargetName: tName,
 				Min: intPtr(spec["minReplicaCount"]), Max: intPtr(spec["maxReplicaCount"]),
 				ResourceMetrics: scaledObjectResourceMetrics(spec),
+				Utilization:     scaledObjectUtilization(spec),
 				Origin:          fr.Origin,
 			})
 		case scalableKinds[kind]:
