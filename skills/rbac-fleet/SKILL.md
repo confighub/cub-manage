@@ -9,7 +9,7 @@ allowed-tools: Bash(cub manage rbac --help) Bash(cub manage rbac * --help) Bash(
 
 Change RBAC across many Units in one server-side request:
 
-- **fleet-edit --profile** — apply the same `rbac-*` profile (add/remove a verb, a User or Group, or a ServiceAccount) to every Unit with roles or bindings that the selector matches, e.g. a persona role replicated across clusters.
+- **fleet-edit --profile** — apply the same `rbac-*` profile (add/remove a verb, a resource, a User or Group, or a ServiceAccount) to every Unit with roles or bindings that the selector matches, e.g. a persona role replicated across clusters.
 
 It is **dry-run by default** and writes nothing until you re-run with `--commit` and a `--change-desc`. It never publishes a Release.
 
@@ -21,6 +21,7 @@ The fleet is queried and changed like a database: one `--where` selector compile
 
 - "Add `deletecollection` to the `developer` ClusterRole in every dev cluster" → `fleet-edit --profile rbac-add-verb`.
 - "Remove the wildcard verb from this persona role fleet-wide" → `fleet-edit --profile rbac-remove-verb`.
+- "Stop Grafana's ClusterRole reading Secrets in every prod cluster" → `fleet-edit --profile rbac-remove-resource`.
 - "Add the `oncall` group to `viewers` across prod" → `fleet-edit --profile rbac-add-subject`.
 
 ## Do not load for
