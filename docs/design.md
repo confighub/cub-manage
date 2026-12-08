@@ -520,6 +520,12 @@ limit got there. An HPA or ScaledObject on cpu or memory utilization measures it
 requests, so `rightsize` leaves such a resource as it is unless told otherwise
 (`--include-scaled`), and then reports where the autoscaler now scales.
 
+`cost` estimates what the capacity workloads request costs a month: requests × replicas (an
+autoscaler's minimum, with its maximum beside it) × the rates of the region in the Space's
+`Region` label, from built-in rounded list prices or a `--rates` file. It prices what the requests
+reserve, not the bill. `rightsize` prices each change the same way, and what a resource it leaves
+for an autoscaler would have saved, so the cost of caution is visible.
+
 ### 6.7 observability
 
 Reads Services, ServiceMonitors and workloads. `coverage` joins each Service that exposes a metrics

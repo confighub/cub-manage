@@ -49,6 +49,7 @@ ensure-pdb'.
 		newSetHPACmd(),
 		newSetVPACmd(),
 		newRightsizeCmd(),
+		newCostCmd(),
 		newConvertCmd(),
 		newFleetEditCmd(),
 		newGuardrailsCmd(),

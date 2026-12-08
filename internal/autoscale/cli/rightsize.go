@@ -48,6 +48,9 @@ type rightsizeRow struct {
 	Unit         string `json:"unit"`
 	Guarded      bool   `json:"guarded,omitempty"`
 	autoscale.ResourceChange
+	// MonthlySaving is what the new request saves a month at the workload's
+	// minimum replicas; negative, what it costs.
+	MonthlySaving float64 `json:"monthlySaving"`
 }
 
 // runtimeRow is a runtime setting of a container brought in step with its new
@@ -72,12 +75,17 @@ type rightsizeSkip struct {
 	Container string `json:"container,omitempty"`
 	Resource  string `json:"resource,omitempty"`
 	Reason    string `json:"reason"`
+	// ForgoneSaving is what sizing the resource would have saved a month, for a
+	// resource left as it is because an autoscaler scales on it.
+	ForgoneSaving float64 `json:"forgoneSaving,omitempty"`
 }
 
 type rightsizeReport struct {
-	Changes []rightsizeRow  `json:"changes"`
-	Runtime []runtimeRow    `json:"runtime,omitempty"`
-	Skipped []rightsizeSkip `json:"skipped,omitempty"`
+	Changes []rightsizeRow `json:"changes"`
+	// MonthlySaving is the changes' saving a month at the minimum replicas.
+	MonthlySaving float64         `json:"monthlySaving"`
+	Runtime       []runtimeRow    `json:"runtime,omitempty"`
+	Skipped       []rightsizeSkip `json:"skipped,omitempty"`
 	// OutOfScope counts the observed VPAs declared by Units the filter leaves out.
 	OutOfScope int           `json:"outOfScope,omitempty"`
 	Filter     string        `json:"filter,omitempty"`
@@ -101,6 +109,7 @@ func newRightsizeCmd() *cobra.Command {
 	var tolerance int
 	var limitFactor float64
 	var includeScaled bool
+	var rates rateFlags
 	var filter kit.FilterFlags
 	var commit write.CommitFlags
 	cmd := &cobra.Command{
@@ -143,6 +152,10 @@ out sooner, and raising it later. Such a resource is left as it is, and
 reported; --include-scaled sizes it anyway, and reports where it now scales.
 Retune the autoscaler's target with it ('set-hpa').
 
+Each change is priced as 'cost' prices workloads: the difference in the
+request, at the workload's region's rates, times its replicas, or its
+autoscaler's minimum. --rates and --provider choose the rates.
+
 Each Unit's changes are one Revision. In a Unit with an upstream, such as a
 variant's, the new values are guarded with Override=Upstream, so a promotion
 from its base does not overwrite them; --guard records other reasons instead.
@@ -165,6 +178,10 @@ publishes a Release.`,
 			if tolerance < 0 || limitFactor < 0 || (limitFactor > 0 && limitFactor < 1) {
 				return fmt.Errorf("--tolerance must not be negative, and --limit-factor is 0 or at least 1")
 			}
+			book, err := rates.book()
+			if err != nil {
+				return err
+			}
 			ch, err := commit.Change("set container requests from VerticalPodAutoscaler recommendations")
 			if err != nil {
 				return err
@@ -181,7 +198,7 @@ publishes a Release.`,
 			if err != nil {
 				return err
 			}
-			rep, edits, err := planRightsize(cmd.Context(), client, snap, opts, includeScaled, clusterFilter, namespaceFilter)
+			rep, edits, err := planRightsize(cmd.Context(), client, snap, opts, includeScaled, pricing{book, rates.provider}, clusterFilter, namespaceFilter)
 			if err != nil {
 				return err
 			}
@@ -218,6 +235,7 @@ publishes a Release.`,
 	cmd.Flags().StringSliceVar(&resources, "resources", []string{"cpu", "memory"}, "the resources to size: cpu, memory or both")
 	cmd.Flags().IntVar(&tolerance, "tolerance", 10, "leave a request within this percent of the recommendation as it is")
 	cmd.Flags().Float64Var(&limitFactor, "limit-factor", 0, "set each limit to the request times this factor (default: keep each limit's ratio to its request)")
+	rates.bind(cmd)
 	cmd.Flags().BoolVar(&includeScaled, "include-scaled", false, "also size the requests an HPA or ScaledObject measures utilization against, which moves where it scales")
 	return cmd
 }
@@ -228,7 +246,20 @@ var workloadResourceTypes = []string{"apps/v1/Deployment", "apps/v1/StatefulSet"
 
 // planRightsize matches each observed VerticalPodAutoscaler to its declaration
 // in the snapshot and its target, and sizes the target's containers.
-func planRightsize(ctx context.Context, client *cubapi.Client, snap *snapshot.Snapshot, opts autoscale.SizeOptions, includeScaled bool, clusterFilter, namespaceFilter string) (*rightsizeReport, []*unitEdit, error) {
+// pricing is the rates changes are priced at.
+type pricing struct {
+	book     *autoscale.RateBook
+	provider string
+}
+
+// monthly is what a change to a request of a workload saves a month at its
+// minimum replicas.
+func (p pricing) monthly(c *autoscale.ClusterAutoscale, w *autoscale.WorkloadEntity, ch autoscale.ResourceChange) float64 {
+	rate, _ := p.book.RatesFor(w.Origin, p.provider)
+	return ch.MonthlySaving(rate, p.book.HoursPerMonth) * float64(autoscale.ReplicasOf(w, c.Autoscalers).Min)
+}
+
+func planRightsize(ctx context.Context, client *cubapi.Client, snap *snapshot.Snapshot, opts autoscale.SizeOptions, includeScaled bool, price pricing, clusterFilter, namespaceFilter string) (*rightsizeReport, []*unitEdit, error) {
 	type declared struct {
 		vpa     *autoscale.VPAEntity
 		cluster *autoscale.ClusterAutoscale
@@ -279,8 +310,9 @@ func planRightsize(ctx context.Context, client *cubapi.Client, snap *snapshot.Sn
 			continue
 		}
 		v, c := d.vpa, d.cluster
-		skip := func(container, resource, reason string) {
+		skip := func(container, resource, reason string) *rightsizeSkip {
 			rep.Skipped = append(rep.Skipped, rightsizeSkip{Cluster: c.Cluster, Namespace: v.Namespace, VPA: v.Name, Container: container, Resource: resource, Reason: reason})
+			return &rep.Skipped[len(rep.Skipped)-1]
 		}
 		targets := c.Workloads[:0:0]
 		for _, w := range c.Workloads {
@@ -313,7 +345,12 @@ func planRightsize(ctx context.Context, client *cubapi.Client, snap *snapshot.Sn
 				copts.Resources = nil
 				for _, r := range opts.Resources {
 					if s, ok := scaledOn[r]; ok {
-						skip(rec.Container, r, s.Describe()+", so a new request would move where it scales (--include-scaled sizes it anyway)")
+						sk := skip(rec.Container, r, s.Describe()+", so a new request would move where it scales (--include-scaled sizes it anyway)")
+						only := opts
+						only.Resources = []string{r}
+						if would, _, err := autoscale.Size(ct, rec, only); err == nil && len(would) == 1 {
+							sk.ForgoneSaving = price.monthly(c, w, would[0])
+						}
 						continue
 					}
 					copts.Resources = append(copts.Resources, r)
@@ -344,9 +381,11 @@ func planRightsize(ctx context.Context, client *cubapi.Client, snap *snapshot.Sn
 				row := rightsizeRow{
 					Cluster: c.Cluster, Namespace: w.Namespace, WorkloadKind: w.Kind, Workload: w.Name, VPA: v.Name,
 					Space: w.Origin.Space, Unit: w.Origin.UnitSlug, Guarded: e.variant, ResourceChange: change,
+					MonthlySaving: price.monthly(c, w, change),
 				}
 				e.rows = append(e.rows, row)
 				rep.Changes = append(rep.Changes, row)
+				rep.MonthlySaving += row.MonthlySaving
 			}
 			for _, rc := range autoscale.RuntimeChanges(ct, changes) {
 				row := runtimeRow{
@@ -411,14 +450,14 @@ func (e *unitEdit) change(ch cubapi.Change, commit write.CommitFlags) cubapi.Cha
 func printRightsizeReport(w io.Writer, rep *rightsizeReport) {
 	if len(rep.Changes) > 0 {
 		tw := tabwriter.NewWriter(w, 0, 2, 2, ' ', 0)
-		fmt.Fprintln(tw, "CLUSTER\tNAMESPACE\tWORKLOAD\tCONTAINER\tRESOURCE\tREQUEST\tLIMIT\tUNIT")
+		fmt.Fprintln(tw, "CLUSTER\tNAMESPACE\tWORKLOAD\tCONTAINER\tRESOURCE\tREQUEST\tLIMIT\tSAVING/MONTH\tUNIT")
 		for _, r := range rep.Changes {
 			unit := kit.UnitLabel(r.Space, r.Unit)
 			if r.Guarded {
 				unit += " (guarded)"
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.Cluster, kit.Dash(r.Namespace), r.WorkloadKind+"/"+r.Workload,
-				r.Container, r.Resource, fromTo(r.OldRequest, r.NewRequest), fromTo(r.OldLimit, r.NewLimit), unit)
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.Cluster, kit.Dash(r.Namespace), r.WorkloadKind+"/"+r.Workload,
+				r.Container, r.Resource, fromTo(r.OldRequest, r.NewRequest), fromTo(r.OldLimit, r.NewLimit), saving(r.MonthlySaving), unit)
 		}
 		_ = tw.Flush()
 		fmt.Fprintln(w)
@@ -453,15 +492,34 @@ func printRightsizeReport(w io.Writer, rep *rightsizeReport) {
 			if s.Resource != "" {
 				what += " " + s.Resource
 			}
-			fmt.Fprintf(w, "  %s: %s\n", what, s.Reason)
+			reason := s.Reason
+			if s.ForgoneSaving > 0.005 {
+				reason += fmt.Sprintf("; sizing it would save %s a month", dollars(s.ForgoneSaving))
+			}
+			fmt.Fprintf(w, "  %s: %s\n", what, reason)
 		}
 		fmt.Fprintln(w)
 	}
 	summary := fmt.Sprintf("%d request(s) to change", len(rep.Changes))
+	switch {
+	case len(rep.Changes) == 0:
+	case rep.MonthlySaving < -0.005:
+		summary += fmt.Sprintf(", costing %s more a month at the minimum replicas", dollars(-rep.MonthlySaving))
+	default:
+		summary += fmt.Sprintf(", saving %s a month at the minimum replicas", dollars(rep.MonthlySaving))
+	}
 	if rep.OutOfScope > 0 {
 		summary += fmt.Sprintf("; %d observed VerticalPodAutoscaler(s) outside the filter", rep.OutOfScope)
 	}
 	kit.Fprintln(w, summary)
+}
+
+// saving is a monthly saving, negative for a cost.
+func saving(v float64) string {
+	if v < -0.005 {
+		return "-" + dollars(-v)
+	}
+	return dollars(v)
 }
 
 func joinNotes(a, b string) string {

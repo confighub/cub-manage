@@ -13,7 +13,7 @@ Each command group owns one concern:
 | `netpol`        | NetworkPolicy coverage, connectivity, and default-deny                                    |
 | `workload`      | Workload readiness: security context, resources, probes, PodDisruptionBudgets, spread check |
 | `scheduling`    | Placement and spread: nodeSelector, tolerations, affinity, topology spread constraints    |
-| `autoscale`     | HorizontalPodAutoscalers, KEDA ScaledObjects, VPAs, and rightsizing from VPA recommendations |
+| `autoscale`     | HorizontalPodAutoscalers, KEDA ScaledObjects, VPAs, rightsizing from VPA recommendations, and the cost of what workloads request |
 | `observability` | ServiceMonitor coverage and telemetry sidecars                                            |
 
 Each group reads the fleet and reports what it finds — including properties of a set of resources

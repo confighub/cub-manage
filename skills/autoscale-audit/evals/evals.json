@@ -28,6 +28,13 @@
       "prompt": "Which workloads have no autoscaler at all?",
       "expected_output": "Recognizes this is an anti-pattern report and routes to autoscale-findings (missing-autoscaler analyzer) rather than answering from the raw inventory.",
       "files": []
+    },
+    {
+      "id": 5,
+      "name": "cost-per-cluster",
+      "prompt": "What is the shop costing us in each prod cluster?",
+      "expected_output": "Runs `cub manage autoscale cost` scoped to the shop's prod Spaces with `-o table`, reports the per-cluster totals and the most expensive workloads, gives an autoscaled workload's range (minimum to maximum replicas), notes any Space priced at the default region for lack of a Region label, and says these are estimates of what the requests reserve, not the cloud bill. Writes nothing.",
+      "files": []
     }
   ]
 }
