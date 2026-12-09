@@ -85,10 +85,18 @@ func TestExposureChecks(t *testing.T) {
 
 func TestSecretsChecks(t *testing.T) {
 	expectFailures(t, secretsPack, []failing{
-		{"no-secret-resources", "apiVersion: v1\nkind: Secret\nmetadata:\n  name: db\n", nil, []string{"kind"}},
+		{"no-secret-resources", "apiVersion: v1\nkind: Secret\nmetadata:\n  name: db\ndata:\n  password: aHVudGVyMg==\n", nil, []string{"data"}},
+		{"no-secret-resources", "apiVersion: v1\nkind: Secret\nmetadata:\n  name: db\ndata:\n  password: aHVudGVyMg==\nstringData:\n  user: admin\n", nil, []string{"data", "stringData"}},
 		{"secrets-files-not-env", envSecret, nil, []string{
 			"spec.template.spec.containers.?name=web.env.?name=DB_PASSWORD.valueFrom.secretKeyRef",
 			"spec.template.spec.containers.?name=web.envFrom.1.secretRef"}},
+	})
+	// A Secret with no values, as a chart creates for a controller to fill in, holds no secret
+	// material.
+	expectPasses(t, secretsPack, []failing{
+		{"no-secret-resources", "apiVersion: v1\nkind: Secret\nmetadata:\n  name: webhook-tls\n", nil, nil},
+		{"no-secret-resources", "apiVersion: v1\nkind: Secret\nmetadata:\n  name: webhook-tls\ndata: {}\nstringData: {}\n", nil, nil},
+		{"no-secret-resources", "apiVersion: v1\nkind: Secret\nmetadata:\n  name: webhook-tls\ndata:\n", nil, nil},
 	})
 	// Both credential checks run Kubescape's C-0012, on env and on ConfigMaps.
 	kubescapetest.RunUpstreamTests(t, "../../third_party/kubescape/cel-admission-library",
