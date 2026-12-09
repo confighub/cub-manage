@@ -168,9 +168,12 @@ var secretsPack = guardrails.Pack{
 	Group:     "secrets",
 	Libraries: []guardrails.PolicyLibrary{kubescapeSecrets},
 	Checks: []guardrails.Check{
-		celCheck("CH-0701", "no-secret-resources", guardrails.PriorityHigh, "No Secrets in configuration",
-			"Warns on a Secret in configuration: secrets come from the secret store, through an ExternalSecret or the like, rather than being written into Units. Fix: move the values to the secret store and reference them.",
-			"["+celrule.Failure(celrule.Lit("kind"), celrule.Some("r.kind"), "'a Secret is in configuration rather than the secret store'")+"]",
+		celCheck("CH-0701", "no-secret-resources", guardrails.PriorityHigh, "No Secret values in configuration",
+			"Warns on a Secret with values in data or stringData: secret values come from the secret store, through an ExternalSecret or the like, rather than being written into Units. A Secret with neither holds no secret material and passes: charts create Secrets that way for a controller to fill in on the cluster, such as a webhook's TLS certificates. Fix: move the values to the secret store and reference them.",
+			failIf("has(r.data) && r.data != null && size(r.data) > 0", celrule.Lit("data"), celrule.None,
+				"'the Secret holds values in data, which belong in the secret store'")+" + "+
+				failIf("has(r.stringData) && r.stringData != null && size(r.stringData) > 0", celrule.Lit("stringData"), celrule.None,
+					"'the Secret holds values in stringData, which belong in the secret store'"),
 			[]string{"v1/Secret"}, "KS:C-0234"),
 		credentialsCheck("CH-0702", "no-credentials-in-env", guardrails.PriorityHigh, "No credentials in environment variables",
 			"Warns on a container with a literal environment variable whose name or value looks like a credential, by Kubescape's lists: names containing password, secret, token, key and the like, values like private keys and bearer tokens. A value from a secretKeyRef passes. The lists are settings in the Unit guardrails-kubescape-params in the policy Space, which no-credentials-in-configmaps reads too. Fix: move the value to a Secret from the secret store.",
@@ -252,7 +255,7 @@ var toolPacks = []struct {
 	short string
 }{
 	{exposurePack, "Services, Ingresses, Gateways and Traefik IngressRoutes: no externalIPs, NodePorts or nginx snippets; TLS; named hosts"},
-	{secretsPack, "No Secrets in configuration, and no credentials in env or ConfigMaps"},
+	{secretsPack, "No Secret values in configuration, and no credentials in env or ConfigMaps"},
 	{metadataPack, "Not in the default namespace; required labels and annotations"},
 	{storagePack, "No hostPath or FlexVolume PersistentVolumes; claims name a storage class"},
 }
