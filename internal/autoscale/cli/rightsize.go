@@ -51,6 +51,9 @@ type rightsizeRow struct {
 	// MonthlySaving is what the new request saves a month at the workload's
 	// minimum replicas; negative, what it costs.
 	MonthlySaving float64 `json:"monthlySaving"`
+	// WithheldBy names, for a change the write did not make or on a dry run would
+	// not, the guards on the request it was not cleared for, as KEY=VALUE.
+	WithheldBy []string `json:"withheldBy,omitempty"`
 }
 
 // runtimeRow is a runtime setting of a container brought in step with its new
@@ -83,9 +86,13 @@ type rightsizeSkip struct {
 type rightsizeReport struct {
 	Changes []rightsizeRow `json:"changes"`
 	// MonthlySaving is the changes' saving a month at the minimum replicas.
-	MonthlySaving float64         `json:"monthlySaving"`
-	Runtime       []runtimeRow    `json:"runtime,omitempty"`
-	Skipped       []rightsizeSkip `json:"skipped,omitempty"`
+	MonthlySaving float64 `json:"monthlySaving"`
+	// Withheld are the changes a guard on the request kept the write from making,
+	// or on a dry run would: the reason the guard records outranks the
+	// recommendation until someone clears it.
+	Withheld []rightsizeRow  `json:"withheld,omitempty"`
+	Runtime  []runtimeRow    `json:"runtime,omitempty"`
+	Skipped  []rightsizeSkip `json:"skipped,omitempty"`
 	// OutOfScope counts the observed VPAs declared by Units the filter leaves out.
 	OutOfScope int           `json:"outOfScope,omitempty"`
 	Filter     string        `json:"filter,omitempty"`
@@ -159,6 +166,10 @@ autoscaler's minimum. --rates and --provider choose the rates.
 Each Unit's changes are one Revision. In a Unit with an upstream, such as a
 variant's, the new values are guarded with Override=Upstream, so a promotion
 from its base does not overwrite them; --guard records other reasons instead.
+A request held by a guard the change is not cleared for, such as one recording
+that another team sizes the workload, is not written: it is reported as held by
+guards, on a dry run as on a commit, and its saving is not counted. Clear the
+guard only when its reason no longer holds.
 Scope the workloads with --where and the shorthand flags, --cluster and
 --namespace.
 
@@ -212,8 +223,9 @@ publishes a Release.`,
 				}
 				results = append(results, res)
 			}
+			result := write.Summarize("rightsize", "", ch.DryRun(), results...)
+			rep.separateWithheld(result)
 			if output != managerkit.OutputTable {
-				result := write.Summarize("rightsize", "", ch.DryRun(), results...)
 				rep.Result = &result
 				if done, err := managerkit.Render(cmd.OutOrStdout(), output, rep); done || err != nil {
 					return err
@@ -415,6 +427,56 @@ func planRightsize(ctx context.Context, client *cubapi.Client, snap *snapshot.Sn
 	return rep, out, nil
 }
 
+// separateWithheld moves out of Changes, into Withheld, each change whose request
+// the write withheld, or on a dry run would, because of a guard its clearance did
+// not cover, and takes its saving out of MonthlySaving. The plan cannot tell: a
+// guard is on the Unit's paths, and only the write reads them.
+func (rep *rightsizeReport) separateWithheld(result write.Report) {
+	guards := map[string][]string{}
+	for _, o := range result.Outcomes {
+		for _, c := range o.Withheld {
+			if c.Resource == nil || len(c.Guards) == 0 && c.Guard == nil {
+				continue
+			}
+			list := c.Guards
+			if len(list) == 0 {
+				list = []goclientnew.WithheldGuard{*c.Guard}
+			}
+			key := withheldKey(o.Space, o.Unit, c.Resource.ResourceName, c.Path)
+			for _, g := range list {
+				if g.Value == "" {
+					guards[key] = append(guards[key], g.Key)
+				} else {
+					guards[key] = append(guards[key], g.Key+"="+g.Value)
+				}
+			}
+		}
+	}
+	if len(guards) == 0 {
+		return
+	}
+	kept := rep.Changes[:0]
+	for _, r := range rep.Changes {
+		name := r.Workload
+		if r.Namespace != "" {
+			name = r.Namespace + "/" + r.Workload
+		}
+		path := fmt.Sprintf("spec.template.spec.containers.?name=%s.resources.requests.%s", r.Container, r.Resource)
+		if g := guards[withheldKey(r.Space, r.Unit, name, path)]; len(g) > 0 {
+			r.WithheldBy = g
+			rep.Withheld = append(rep.Withheld, r)
+			rep.MonthlySaving -= r.MonthlySaving
+			continue
+		}
+		kept = append(kept, r)
+	}
+	rep.Changes = kept
+}
+
+func withheldKey(space, unit, resource, path string) string {
+	return space + "\x00" + unit + "\x00" + resource + "\x00" + path
+}
+
 // expression is the set-yq expression for the Unit's changes.
 func (e *unitEdit) expression() string {
 	var parts []string
@@ -470,6 +532,14 @@ func printRightsizeReport(w io.Writer, rep *rightsizeReport) {
 			fmt.Fprintln(w)
 		}
 	}
+	if len(rep.Withheld) > 0 {
+		fmt.Fprintln(w, "Held by guards, so left as they are (the guard records why the value is what it is):")
+		for _, r := range rep.Withheld {
+			fmt.Fprintf(w, "  %s %s/%s container %s %s: %s, not %s, guarded by %s\n", r.Cluster, kit.Dash(r.Namespace), r.Workload,
+				r.Container, r.Resource, r.OldRequest, r.NewRequest, strings.Join(r.WithheldBy, ", "))
+		}
+		fmt.Fprintln(w)
+	}
 	if len(rep.Runtime) > 0 {
 		fmt.Fprintln(w, "Runtime settings:")
 		for _, r := range rep.Runtime {
@@ -507,6 +577,9 @@ func printRightsizeReport(w io.Writer, rep *rightsizeReport) {
 		summary += fmt.Sprintf(", costing %s more a month at the minimum replicas", dollars(-rep.MonthlySaving))
 	default:
 		summary += fmt.Sprintf(", saving %s a month at the minimum replicas", dollars(rep.MonthlySaving))
+	}
+	if len(rep.Withheld) > 0 {
+		summary += fmt.Sprintf("; %d held by guards", len(rep.Withheld))
 	}
 	if rep.OutOfScope > 0 {
 		summary += fmt.Sprintf("; %d observed VerticalPodAutoscaler(s) outside the filter", rep.OutOfScope)
