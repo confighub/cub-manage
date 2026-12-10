@@ -70,7 +70,7 @@ var Library = profiles.Library{
 		WhereData: "kind IN ('Role', 'ClusterRole', 'RoleBinding', 'ClusterRoleBinding')",
 		Scope:     "Units with roles or bindings",
 		Example: `fleet-edit --profile rbac-add-subject --environment prod --param bindingKind=ClusterRoleBinding ` +
-			`--param binding=viewers --param subjectKind=Group --param subject=oncall --commit --change-desc "…"`,
+			`--param binding=viewers --param subjectKind=Group --param subject=oncall --change-desc "…"`,
 	},
 	Profiles: []profiles.Spec{
 		yqProfile("rbac-add-verb",

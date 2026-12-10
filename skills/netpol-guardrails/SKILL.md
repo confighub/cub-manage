@@ -1,6 +1,6 @@
 ---
 name: netpol-guardrails
-description: 'Install and inspect the NetworkPolicy guardrail policy pack in ConfigHub with the cub manage netpol CLI — making NetworkPolicy findings enforced (advisory ValidationWarnings) instead of just reported. Use for "enforce our network-policy rules", "block allow-all policies", "warn on egress to 0.0.0.0/0", "set up NetworkPolicy guardrails", "which Units have NetworkPolicy warnings?", "flag workloads no policy selects", "require a default-deny". Installs Warn=true vet-cel Triggers in the netpol guardrail group, some reading the NetworkPolicies, workloads and Namespaces on the cluster; dry-run by default. Not for one-off checks (use netpol-findings) or fixing config (use netpol-fix).'
+description: 'Install and check the NetworkPolicy guardrail rules (allow-all, wide egress, uncovered workloads, missing default-deny). Not for one-off findings (netpol-findings) or fixes (netpol-fix).'
 phase: act
 allowed-tools: Bash(cub manage netpol --help) Bash(cub manage netpol * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage netpol findings *) Bash(cub manage netpol guardrails install *) Bash(cub manage guardrails status *) Bash(cub manage guardrails exception list *)
 ---
@@ -47,20 +47,20 @@ The manager itself cannot set ValidationWarnings/ValidationErrors — only a fai
 
 ## The loop
 
-1. **Preview** the install (dry-run by default): it prints the policy Space, the group, the Triggers, and which Spaces it would wire (and which it would skip).
+1. **Preview** the install with `--dry-run`: it prints the policy Space, the group, the Triggers, and which Spaces it would wire (and which it would skip).
    ```bash
-   cub manage netpol guardrails install --where-space "ComponentID = '<component-id>'" -o table
+   cub manage netpol guardrails install --where-space "ComponentID = '<component-id>'" --dry-run
    ```
-2. **Install** the pack with `--commit`:
+2. **Install** the pack by running it without `--dry-run`:
    ```bash
-   cub manage netpol guardrails install --where-space "Slug LIKE 'apptique-%'" --commit
+   cub manage netpol guardrails install --where-space "Slug LIKE 'apptique-%'"
    ```
    Spaces with a pre-existing custom `WhereTrigger` are skipped (not clobbered) and reported; add the `netpol` group to their `WhereTrigger` deliberately (see **triggers-and-applygates**).
 3. **Inspect** what's flagged:
    ```bash
-   cub manage guardrails status -o table
+   cub manage guardrails status
    ```
-4. **Promote a rule to blocking** later (the manager never does this silently): `cub manage guardrails update <slug> --enforce --commit`.
+4. **Promote a rule to blocking** later (the manager never does this silently): `cub manage guardrails update <slug> --enforce`.
 
 ## Exceptions
 

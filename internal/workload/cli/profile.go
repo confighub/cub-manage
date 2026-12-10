@@ -63,7 +63,7 @@ var Library = profiles.Library{
 	FleetEdit: profiles.FleetEdit{
 		WhereData: workloadKindsWhereData,
 		Scope:     "pod-bearing workload kinds",
-		Example:   `fleet-edit --profile harden-restricted --environment prod --commit --change-desc "…"`,
+		Example:   `fleet-edit --profile harden-restricted --environment prod --change-desc "…"`,
 	},
 	Profiles: []profiles.Spec{
 		resTier("resources-small", "100m", "128Mi"),

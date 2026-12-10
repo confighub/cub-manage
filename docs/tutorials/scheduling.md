@@ -11,8 +11,8 @@ spread, and stand up enforcement. Every command and block of output below is rea
 
 `cub manage scheduling` reads and writes ConfigHub Units — it never touches a cluster.
 Its writes create new Unit revisions; rolling those out is a separate `cub unit
-apply`. Read commands default to JSON; add `-o table` for the human view used
-here.
+apply`. Commands print tables, as shown here; add `-o json` for output a
+program parses.
 
 ## Prerequisites
 
@@ -34,7 +34,7 @@ affinity, and whether it is **constrained** — i.e. whether it actually restric
 which nodes it lands on. Here `web` pins nothing:
 
 ```console
-$ cub manage scheduling placement -o table --cluster nsmgr-proto-m3
+$ cub manage scheduling placement --cluster nsmgr-proto-m3
 CLUSTER         NAMESPACE  KIND        NAME  NODESELECTOR  TOLERATIONS  NODEAFFINITY  CONSTRAINED
 nsmgr-proto-m3  m3app      Deployment  web   -             -            none          no
 
@@ -46,11 +46,11 @@ nsmgr-proto-m3  m3app      Deployment  web   -             -            none    
 ## 3. Create — and detect — the anti-pattern
 
 Suppose we let `web` tolerate the GPU taint but forget to pin it to the GPU pool.
-Writes are dry-run by default; `--commit --change-desc` writes the revision:
+`--change-desc` writes the revision (`--dry-run` previews it instead):
 
 ```console
 $ cub manage scheduling set-tolerations nsmgr-proto-m3/web --toleration nvidia.com/gpu:NoSchedule \
-    --commit --change-desc "Tolerate gpu taint"
+    --change-desc "Tolerate gpu taint"
 set-tolerations: 1 of 1 Unit(s) changed
 ```
 
@@ -59,7 +59,7 @@ node; without a matching `nodeSelector` or node affinity the pod may still land 
 general nodes:
 
 ```console
-$ cub manage scheduling findings -o table --cluster nsmgr-proto-m3
+$ cub manage scheduling findings --cluster nsmgr-proto-m3
 SEVERITY  ANALYZER                      CLUSTER         NAMESPACE  KIND        NAME  MESSAGE
 Medium    toleration-without-placement  nsmgr-proto-m3  m3app      Deployment  web   tolerates taint(s) [nvidia.com/gpu] but has no nodeSelector or required node affinity — may schedule onto general nodes
 
@@ -78,7 +78,7 @@ Profile common/placement-gpu ready
 Profile common/placement-spot ready
 Profile common/node-pool ready
 
-$ cub manage profile list -o table
+$ cub manage profile list
 PROFILE         FUNCTION  PARAMS  DESCRIPTION
 node-pool       set-yq    pool    set-yq: pin nodeSelector.pool to the given pool (param: pool)
 placement-gpu   set-yq    -       set-yq: pin to the gpu node pool + tolerate the nvidia.com/gpu taint
@@ -89,7 +89,7 @@ Pin `web` to the gpu pool with the parameterized `node-pool` profile:
 
 ```console
 $ cub manage profile apply node-pool nsmgr-proto-m3/web --param pool=gpu \
-    --commit --change-desc "Pin to gpu pool"
+    --change-desc "Pin to gpu pool"
 profile apply node-pool: 1 of 1 Unit(s) changed
 ```
 
@@ -102,24 +102,25 @@ profile apply node-pool: 1 of 1 Unit(s) changed
 `web` is now constrained, and the finding is gone:
 
 ```console
-$ cub manage scheduling placement -o table --cluster nsmgr-proto-m3
+$ cub manage scheduling placement --cluster nsmgr-proto-m3
 CLUSTER         NAMESPACE  KIND        NAME  NODESELECTOR  TOLERATIONS     NODEAFFINITY  CONSTRAINED
 nsmgr-proto-m3  m3app      Deployment  web   pool=gpu      nvidia.com/gpu  none          yes
 
 1 workloads (1 constrained, 0 unconstrained)
 
-$ cub manage scheduling findings -o table --cluster nsmgr-proto-m3
+$ cub manage scheduling findings --cluster nsmgr-proto-m3
 No findings.
 ```
 
 ## 6. Fleet-wide
 
 To place many workloads at once, `fleet-edit` applies a profile across a
-`--where` selector in one operation (dry-run first to see the blast radius):
+`--where` selector in one operation (preview with `--dry-run` first to see the
+blast radius):
 
 ```console
-$ cub manage scheduling fleet-edit --profile placement-gpu --environment prod --component ml
-fleet-edit placement-gpu: N of N Unit(s) would change (dry-run — pass --commit --change-desc to write)
+$ cub manage scheduling fleet-edit --profile placement-gpu --environment prod --component ml --dry-run
+fleet-edit placement-gpu: N of N Unit(s) would change (dry run: run it without --dry-run, with --change-desc, to write it)
 ```
 
 Carrying that change on to the Spaces cloned from a base is variant
@@ -137,8 +138,8 @@ maxSkew 5, both `ScheduleAnyway`), which is what EKS, GKE and AKS run. Start by
 reading what applies:
 
 ```console
-$ cub manage scheduling spread -o table --cluster <cluster>
-$ cub manage scheduling spread -o table --issues-only
+$ cub manage scheduling spread --cluster <cluster>
+$ cub manage scheduling spread --issues-only
 ```
 
 The first table is per cluster: its distribution, zones, default spread
@@ -149,12 +150,13 @@ terms. `--issues-only` keeps the workloads with no constraints of their own.
 
 The built-in defaults are soft and loose — a zone may hold five more replicas than
 another — so give a workload that must survive a zone loss a constraint of its own.
-Each write is a dry run until `--commit --change-desc`:
+Preview each write with `--dry-run`; run it without `--dry-run`, with
+`--change-desc`, to write it:
 
 ```console
-$ cub manage scheduling set-topology-spread nsmgr-proto-m3/web                     # zones, maxSkew 1, ScheduleAnyway
-$ cub manage scheduling set-topology-spread nsmgr-proto-m3/web --topology-key kubernetes.io/hostname
-$ cub manage scheduling set-pod-anti-affinity nsmgr-proto-m3/web                   # preferred, per node
+$ cub manage scheduling set-topology-spread nsmgr-proto-m3/web --dry-run           # zones, maxSkew 1, ScheduleAnyway
+$ cub manage scheduling set-topology-spread nsmgr-proto-m3/web --topology-key kubernetes.io/hostname --dry-run
+$ cub manage scheduling set-pod-anti-affinity nsmgr-proto-m3/web --dry-run         # preferred, per node
 ```
 
 `set-topology-spread` replaces any constraint on the same topology key and keeps
@@ -178,7 +180,8 @@ per Deployment revision), applied with `fleet-edit`; `anti-affinity-soft` adds
 preferred pod anti-affinity across nodes the same way:
 
 ```console
-$ cub manage scheduling fleet-edit --profile topology-spread-soft --environment prod
+$ cub manage scheduling fleet-edit --profile topology-spread-soft --environment prod \
+    --change-desc "Spread prod replicas across zones and nodes"
 ```
 
 `findings` also reports spread that cannot work as written: `minDomains` without
@@ -190,18 +193,18 @@ without `matchLabelKeys` over a rollout, and required anti-affinity per node.
 
 `guardrails install` stands up `Warn=true` `vet-cel` rules
 (`scheduling-toleration-needs-placement`, `scheduling-spread-selects-own-pods`,
-`scheduling-min-domains-needs-donotschedule`) and wires in-scope Spaces to them. It's
-dry-run by default and conservative — it skips Spaces that already select Triggers
-their own way:
+`scheduling-min-domains-needs-donotschedule`) and wires in-scope Spaces to them;
+`--dry-run` previews it. It's conservative — it skips Spaces that already select
+Triggers their own way:
 
 ```console
-$ cub manage scheduling guardrails install -o table        # preview
-$ cub manage scheduling guardrails install --commit        # apply
-$ cub manage guardrails status -o table         # Units now carrying warnings
+$ cub manage scheduling guardrails install --dry-run    # preview
+$ cub manage scheduling guardrails install              # apply
+$ cub manage guardrails status                          # Units now carrying warnings
 ```
 
 Promote a rule to blocking later with, for example,
-`cub manage guardrails update scheduling-toleration-needs-placement --enforce --commit`.
+`cub manage guardrails update scheduling-toleration-needs-placement --enforce`.
 
 ## Reference
 
@@ -209,8 +212,8 @@ Promote a rule to blocking later with, for example,
   flat `AND`-only) plus shorthands `--component` / `--environment` / `--region` /
   `--owner` / `--layer` / `--variant`. `--cluster` / `--namespace` are client-side
   display filters.
-- **Discipline**: reads default to JSON (`-o table` for humans); writes are
-  dry-run until `--commit --change-desc`; nothing is published (roll it out with
+- **Discipline**: output is a table (`-o json` for a program); writes require
+  `--change-desc` (`--dry-run` previews them); nothing is published (roll it out with
   `cub release publish <space>` separately); ValidationErrors are never bypassed.
 - **Scheduling vs availability**: topology spread and pod anti-affinity are set
   here; `cub manage workload availability` checks whether a multi-replica workload

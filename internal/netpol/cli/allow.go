@@ -35,7 +35,7 @@ namespace instead. Restrict to a port with --port.
 Both workloads are resolved by name; disambiguate with --cluster,
 --src-namespace, and --dst-namespace. They must live in the same cluster.
 
-This is a dry run unless you pass --commit --change-desc "…".`,
+It writes with --change-desc "…"; --dry-run previews it.`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			srcName, dstName := args[0], args[1]

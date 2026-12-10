@@ -1,13 +1,13 @@
 ---
 name: workload-fleet
-description: 'Fleet-scale workload remediation and the reusable profile library with the cub manage workload CLI — profile install/list/apply (parameterized Invocations: resource tiers, harden, probes, termination policy), and fleet-edit (apply a profile across a --where selector of workloads in one operation). Use for "harden every prod workload", "set medium resources across the checkout component", "list the workload profiles". Dry-run by default; requires --commit --change-desc. Not for a single-workload fix (use workload-harden), read-only checks (use workload-audit / workload-findings), enforcement Triggers (use workload-guardrails), spread profiles such as topology-spread-soft / anti-affinity-soft (use scheduling-spread), or propagating a fix to downstream variants (use promote-release).'
+description: 'Fix many workloads at once with a workload profile (resource tiers, hardening, probes), and manage the profile library. Not for one workload (workload-harden) or spread profiles (scheduling-spread).'
 phase: act
 allowed-tools: Bash(cub manage workload --help) Bash(cub manage workload * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage workload readiness *) Bash(cub manage workload findings *) Bash(cub manage profile) Bash(cub manage profile *) Bash(cub manage workload fleet-edit *)
 ---
 
 # workload-fleet
 
-Apply a fix across **many** workloads and manage the reusable **profile library** — as data, dry-run by default. Two surfaces:
+Apply a fix across **many** workloads and manage the reusable **profile library** — as data; `--dry-run` previews. Two surfaces:
 
 - **`cub manage profile install | list | apply`** — the profile library: named, parameterized edits stored as ConfigHub Invocations in the `common` Space (`resources-small/medium/large`, `harden-restricted`, `probes-http`, `termination-message-policy`). `install` seeds them, with every other group's profiles (once per org); `apply <slug> <space>/<unit>` invokes one over a single workload.
 - **`fleet-edit --profile <slug> [--where/shorthands] [--param]`** — applies a profile to *every* workload matching a selector in one server-side operation (the bulk analog of `cub manage profile apply`), scoped to workload kinds.
@@ -16,7 +16,7 @@ All **edit/create Units but do not publish them**.
 
 ## Why this matters
 
-"Remediate the gaps across every prod workload" is a set-scale workflow no per-object validator does. `fleet-edit` runs one `InvokeStoredInvocation` over a `--where` selector (no client loop, comments preserved). A profile is one vocabulary for both a single `cub manage profile apply` and a bulk `fleet-edit`. Everything is **dry-run by default** and requires `--commit --change-desc`.
+"Remediate the gaps across every prod workload" is a set-scale workflow no per-object validator does. `fleet-edit` runs one `InvokeStoredInvocation` over a `--where` selector (no client loop, comments preserved). A profile is one vocabulary for both a single `cub manage profile apply` and a bulk `fleet-edit`. A write needs `--change-desc`, and `--dry-run` previews it.
 
 ## When to use
 
@@ -45,13 +45,13 @@ All **edit/create Units but do not publish them**.
 
 1. **Scope + preview** (dry-run — the default):
    ```bash
-   cub manage profile list -o table
+   cub manage profile list
    cub manage workload fleet-edit --profile harden-restricted --environment prod
    ```
    `fleet-edit` reports how many of the matched Units *would* change, then each one's diff: every path the profile would set, with the value before and after. Inspect the selector and the diffs carefully — a broad `--where` touches many Units.
-2. **Commit** with `--commit --change-desc`:
+2. **Write** by running it again with `--change-desc` in place of `--dry-run`:
    ```bash
-   cub manage workload fleet-edit --profile harden-restricted --environment prod --commit \
+   cub manage workload fleet-edit --profile harden-restricted --environment prod \
      --change-desc "Harden prod workloads. User prompt: ..."
    ```
 3. **Verify**: `cub manage workload readiness --environment prod --issues-only` shows the dimension cleared.
@@ -67,7 +67,7 @@ All **edit/create Units but do not publish them**.
 
 ## Tool boundary
 
-Allowed: `cub manage profile install|list|apply`, `fleet-edit` (dry-run by default; `--commit` passes `--change-desc`), and read commands. Not allowed: bypassing gates, `kubectl` mutations, publishing a Release.
+Allowed: `cub manage profile install|list|apply`, `fleet-edit` (`--dry-run` previews; a write needs `--change-desc`), and read commands. Not allowed: bypassing gates, `kubectl` mutations, publishing a Release.
 
 ## References
 

@@ -12,7 +12,7 @@
       "id": 2,
       "name": "wildcard-roles",
       "prompt": "Do we have any roles with wildcard permissions?",
-      "expected_output": "Runs `cub manage rbac findings --analyzer wildcard-rule` (or filters the full findings JSON for analyzer == wildcard-rule) and reports the offending roles with cluster/Unit. Does not mutate.",
+      "expected_output": "Runs `cub manage rbac findings --analyzer wildcard-rule` (or filters the full findings from -o json for analyzer == wildcard-rule) and reports the offending roles with cluster/Unit. Does not mutate.",
       "files": []
     },
     {

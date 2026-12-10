@@ -36,7 +36,8 @@ func newSetHPACmd() *cobra.Command {
 At least one flag is required. --cpu / --memory replace spec.metrics with the
 given Resource utilization target(s); --min / --max only touch the replica bounds.
 To add an HPA to a workload that has none see 'ensure-hpa'; to convert an HPA to
-KEDA, 'convert-keda'. Dry-run unless --commit --change-desc; never bypasses ValidationErrors.`,
+KEDA, 'convert-keda'. Writes with --change-desc; --dry-run previews; never
+bypasses ValidationErrors.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			flags := cmd.Flags()
@@ -130,8 +131,8 @@ func newSetVPACmd() *cobra.Command {
 
 The bounds are those of the "*" container policy, which is added if the VPA has
 none; a policy for one container by name is left as it is. At least one flag is
-required. To add a VPA to a workload that has none see 'ensure-vpa'. Dry-run
-unless --commit --change-desc; never bypasses ValidationErrors.`,
+required. To add a VPA to a workload that has none see 'ensure-vpa'. Writes with --change-desc;
+--dry-run previews; never bypasses ValidationErrors.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if cmd.Flags().Changed("mode") {

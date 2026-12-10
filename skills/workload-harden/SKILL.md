@@ -1,6 +1,6 @@
 ---
 name: workload-harden
-description: 'Fix a single Kubernetes workload''s production-readiness gaps as config-as-data with the cub manage workload CLI — harden (security-context + automount defaults), set-resources (requests/limits by tier or explicit), set-probes (liveness/readiness/startup), ensure-pdb (author a PodDisruptionBudget whose selector is derived from the workload). Use for "harden the checkout deployment", "set resources on workload X", "add probes", "add a PDB for this workload", "fix workload X''s findings". Dry-run by default; requires --commit --change-desc. Not for read-only checks (use workload-audit / workload-findings), bulk edits across many workloads or the profile library (use workload-fleet), enforcement Triggers (use workload-guardrails), or spreading replicas across zones and nodes — topology spread / pod anti-affinity, which fixes missing-spread (use scheduling-spread).'
+description: 'Fix one workload: security-context defaults, requests and limits, probes, or a PodDisruptionBudget. Not for many workloads at once (workload-fleet), requests from VPA recommendations (autoscale-rightsize), or spread (scheduling-spread).'
 phase: act
 allowed-tools: Bash(cub manage workload --help) Bash(cub manage workload * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage workload readiness *) Bash(cub manage workload availability *) Bash(cub manage workload findings *) Bash(cub manage workload harden *) Bash(cub manage workload set-resources *) Bash(cub manage workload set-probes *) Bash(cub manage workload ensure-pdb *)
 ---
@@ -18,7 +18,7 @@ All **create/edit Units but do not publish them** — rolling out is a separate,
 
 ## Why this matters
 
-Per-object validators return pass/fail and a human then `kubectl edit`s the cluster, drifting from the source of record. `cub manage workload` fixes the **data** with hermetic, idempotent functions (or, for `ensure-pdb`, authors a new Unit whose selector matches the workload). Every command is **dry-run by default** and requires `--commit --change-desc`.
+Per-object validators return pass/fail and a human then `kubectl edit`s the cluster, drifting from the source of record. `cub manage workload` fixes the **data** with hermetic, idempotent functions (or, for `ensure-pdb`, authors a new Unit whose selector matches the workload). Every command writes with `--change-desc`; `--dry-run` previews.
 
 ## When to use
 
@@ -50,9 +50,9 @@ Per-object validators return pass/fail and a human then `kubectl edit`s the clus
    cub manage workload ensure-pdb apptique-prod/frontend
    ```
    Each reports whether the Unit *would* change (a no-op where the fix is already present) and, for an edit to an existing Unit, the diff: every path it would set, with the value before and after. Read the diff before committing, and show it to the user — it is what they are agreeing to.
-3. **Commit** with `--commit --change-desc` (compose the description: summary, verbatim user prompt, condensed clarifications):
+3. **Write** by running it again with `--change-desc` in place of `--dry-run` (compose the description: summary, verbatim user prompt, condensed clarifications):
    ```bash
-   cub manage workload harden apptique-prod/frontend --commit \
+   cub manage workload harden apptique-prod/frontend \
      --change-desc "Apply security-context + automount defaults. User prompt: ..."
    ```
    Re-runs are idempotent.
@@ -74,7 +74,7 @@ Per-object validators return pass/fail and a human then `kubectl edit`s the clus
 
 ## Tool boundary
 
-Allowed: `harden`, `set-resources`, `set-probes`, `ensure-pdb` (dry-run by default; `--commit` passes `--change-desc`), and the read commands. Not allowed: bypassing gates, `kubectl` mutations, publishing a Release.
+Allowed: `harden`, `set-resources`, `set-probes`, `ensure-pdb` (`--dry-run` previews; a write needs `--change-desc`), and the read commands. Not allowed: bypassing gates, `kubectl` mutations, publishing a Release.
 
 ## References
 

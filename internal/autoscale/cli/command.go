@@ -41,6 +41,7 @@ ensure-pdb'.
 		newSnapshotCmd(),
 		newListCmd(),
 		newFindingsCmd(),
+		newCostCmd(),
 	)
 	kit.AddWriteCommands(cmd,
 		newEnsureVPACmd(),
@@ -49,7 +50,6 @@ ensure-pdb'.
 		newSetHPACmd(),
 		newSetVPACmd(),
 		newRightsizeCmd(),
-		newCostCmd(),
 		newConvertCmd(),
 		newFleetEditCmd(),
 		newGuardrailsCmd(),

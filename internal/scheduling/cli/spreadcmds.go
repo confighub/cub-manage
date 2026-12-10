@@ -175,7 +175,7 @@ room. Without a constraint of its own, a Deployment, ReplicaSet or StatefulSet
 gets the cluster's default constraints ('spread' shows which).
 
 Applies to Deployment / StatefulSet / DaemonSet / ReplicaSet / Job (pod template
-at spec.template.spec). Dry-run unless --commit --change-desc; never bypasses
+at spec.template.spec). Writes with --change-desc; --dry-run previews; never bypasses
 ValidationErrors.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -239,7 +239,7 @@ scaling past the node count and a rollout's surge. For an even spread that never
 blocks, 'set-topology-spread' is usually the better tool.
 
 Applies to Deployment / StatefulSet / DaemonSet / ReplicaSet / Job (pod template
-at spec.template.spec). Dry-run unless --commit --change-desc; never bypasses
+at spec.template.spec). Writes with --change-desc; --dry-run previews; never bypasses
 ValidationErrors.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

@@ -1,6 +1,6 @@
 ---
 name: rbac-findings
-description: 'Surface Kubernetes RBAC hygiene and risk issues across a ConfigHub fleet with the cub manage rbac CLI: wildcard permissions, privilege-escalation verbs, risky grants (secrets/exec/webhooks/CRDs), Secrets readable cluster-wide, cluster-admin bindings, orphaned bindings, and unbound service accounts. Use for "audit our RBAC hygiene", "any wildcard roles?", "who has cluster-admin?", "who can read every Secret?", "find privilege escalation", "any orphaned role bindings?", "show RBAC risks in prod". Analysis-only — enforcement is server-side via Triggers/ValidationErrors. Not for inventory/listing (use rbac-audit) or effective-access who-can queries (use rbac-whocan); not for live cluster scanning (use a cluster scanner).'
+description: 'RBAC risks in ConfigHub: wildcards, escalation verbs, Secrets readable cluster-wide, cluster-admin bindings, orphaned bindings. Use for "who can read every Secret?" or an RBAC audit. Not for fixing them (rbac-edit) or who-can queries (rbac-whocan).'
 phase: verify
 allowed-tools: Bash(cub manage rbac --help) Bash(cub manage rbac * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage rbac findings) Bash(cub manage rbac findings *)
 ---
@@ -45,8 +45,7 @@ ConfigHub stores RBAC as data, so hygiene checks run across every cluster at onc
 ## Usage
 
 ```bash
-cub manage rbac findings                          # all findings, JSON, severity-sorted
-cub manage rbac findings -o table                 # human table
+cub manage rbac findings                          # all findings, severity-sorted
 cub manage rbac findings --severity high          # high only
 cub manage rbac findings --analyzer wildcard-rule
 cub manage rbac findings --environment prod                    # scope to prod (label shorthand)
@@ -55,14 +54,14 @@ cub manage rbac findings --where "Unreleasable = false" # scope by any Unit/Spac
 
 Filters (client-side): `--severity` (high | medium | low), `--analyzer` (e.g. `cluster-admin-binding`), `--cluster`, `--namespace`. Scope the fleet with a single Unit `--where` filter, or the label shorthands `--component` / `--environment` / `--region` / `--owner` / `--layer` / `--variant` (each expands to `Space.Labels.<Key> = '<value>'`). ConfigHub `where` is flat AND-only — no parentheses, no OR; the shorthands AND onto any `--where`.
 
-Each finding: severity, analyzer, cluster, namespace, kind, name, Space, Unit, and a message explaining the issue and remediation. The JSON report is `{findings, totals: {total, bySeverity, byAnalyzer}, filter}`.
+Each finding: severity, analyzer, cluster, namespace, kind, name, Space, Unit, and a message explaining the issue and remediation. With `-o json`, the report is `{findings, totals: {total, bySeverity, byAnalyzer}, filter}`.
 
 ## Triage workflow
 
-1. Start with `cub manage rbac findings -o table` for the ranked overview, or JSON for counts:
+1. Start with `cub manage rbac findings` for the ranked overview, or `-o json` for counts:
    ```bash
-   cub manage rbac findings | jq '.totals.bySeverity'
-   cub manage rbac findings | jq '.totals.byAnalyzer'
+   cub manage rbac findings -o json | jq '.totals.bySeverity'
+   cub manage rbac findings -o json | jq '.totals.byAnalyzer'
    ```
 2. Drill into the highest severity first: `cub manage rbac findings --severity high`.
 3. For a flagged binding/role, pivot to **rbac-whocan** to see who it actually grants, and to **rbac-audit** to inspect the resource.

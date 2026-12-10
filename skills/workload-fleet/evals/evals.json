@@ -5,14 +5,14 @@
       "id": 1,
       "name": "fleet-harden",
       "prompt": "Harden every workload in prod.",
-      "expected_output": "Runs `cub manage preflight`, previews `cub manage workload fleet-edit --profile harden-restricted --environment prod` (dry-run, reports the count that would change), then on confirmation commits with --commit --change-desc. No cluster apply; no gate bypass.",
+      "expected_output": "Runs `cub manage preflight`, previews `cub manage workload fleet-edit --profile harden-restricted --environment prod --dry-run` (reports the count that would change), then on confirmation writes with --change-desc. No cluster apply; no gate bypass.",
       "files": []
     },
     {
       "id": 2,
       "name": "list-profiles",
       "prompt": "What workload profiles are available?",
-      "expected_output": "Runs `cub manage profile list` (optionally -o table) and reports the profile slugs, functions, and parameters. Suggests `cub manage profile install` if empty.",
+      "expected_output": "Runs `cub manage profile list` and reports the profile slugs, functions, and parameters. Suggests `cub manage profile install` if empty.",
       "files": []
     },
     {

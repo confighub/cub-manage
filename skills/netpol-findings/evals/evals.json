@@ -5,7 +5,7 @@
       "id": 1,
       "name": "hygiene-audit",
       "prompt": "Audit our NetworkPolicy hygiene across the fleet.",
-      "expected_output": "Runs `cub manage preflight` then `cub manage netpol findings` (JSON or -o table) and reports findings grouped by severity with counts by analyzer. Read-only.",
+      "expected_output": "Runs `cub manage preflight` then `cub manage netpol findings` (a table, or -o json) and reports findings grouped by severity with counts by analyzer. Read-only.",
       "files": []
     },
     {

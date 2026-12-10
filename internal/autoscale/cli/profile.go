@@ -46,7 +46,7 @@ var Library = profiles.Library{
 	FleetEdit: profiles.FleetEdit{
 		WhereData: autoscalerKindsWhereData,
 		Scope:     "HorizontalPodAutoscaler / ScaledObject Units",
-		Example:   `fleet-edit --profile hpa-conservative --environment prod --commit --change-desc "…"`,
+		Example:   `fleet-edit --profile hpa-conservative --environment prod --change-desc "…"`,
 	},
 	Profiles: []profiles.Spec{
 		{

@@ -5,7 +5,7 @@
       "id": 1,
       "name": "ranked-findings",
       "prompt": "What scheduling problems do our workloads have?",
-      "expected_output": "Runs `cub manage preflight` then `cub manage scheduling findings` (JSON or -o table) and reports placement and spread findings most-severe first. Read-only.",
+      "expected_output": "Runs `cub manage preflight` then `cub manage scheduling findings` (a table, or -o json) and reports placement and spread findings most-severe first. Read-only.",
       "files": []
     },
     {

@@ -37,7 +37,7 @@ var Library = profiles.Library{
 	FleetEdit: profiles.FleetEdit{
 		WhereData: workloadKindsWhereData,
 		Scope:     "pod-bearing workload kinds",
-		Example:   `fleet-edit --profile otel-sidecar --environment prod --param image=otel/opentelemetry-collector:0.100 --commit --change-desc "…"`,
+		Example:   `fleet-edit --profile otel-sidecar --environment prod --param image=otel/opentelemetry-collector:0.100 --change-desc "…"`,
 	},
 	Profiles: []profiles.Spec{
 		{

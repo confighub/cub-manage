@@ -1,6 +1,6 @@
 ---
 name: observability-audit
-description: 'Inventory the observability posture of Kubernetes workloads stored in ConfigHub across a fleet with the cub manage observability CLI — ServiceMonitors, Services (and which expose metrics), and telemetry-sidecar presence. Use for "what ServiceMonitors / Services do we have?", "which Services expose metrics?", "which workloads have an otel sidecar?", "per-cluster observability counts". Not for ServiceMonitor coverage gaps (use observability-findings), fixes (use observability-instrument / observability-guardrails), or live cluster state (use kubectl); analysis is over ConfigHub-managed Units only.'
+description: 'List ServiceMonitors, Services that expose metrics, and telemetry sidecars in ConfigHub. Not for gaps (observability-findings) or fixes (observability-instrument).'
 phase: verify
 allowed-tools: Bash(cub manage observability --help) Bash(cub manage observability * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage observability snapshot) Bash(cub manage observability snapshot *) Bash(cub manage observability list) Bash(cub manage observability list *) Bash(cub manage observability coverage) Bash(cub manage observability coverage *) Bash(cub manage observability sidecars) Bash(cub manage observability sidecars *)
 ---
@@ -11,7 +11,7 @@ Inventory the observability resources ConfigHub holds across the fleet — Servi
 
 ## Why this matters
 
-Prometheus **ServiceMonitor coverage** is a cross-Unit property: the ServiceMonitor and the Service it selects live in separate Units, so a per-Unit validator can't tell whether a metrics Service is scraped. `cub manage observability` loads a fleet snapshot and joins them. Analysis is over **ConfigHub-managed Units only**. A Service is considered metrics-exposing if it has a port named metrics/http-metrics/monitoring/prometheus/telemetry or a `prometheus.io/scrape=true` annotation. Output is JSON by default; add `-o table`.
+Prometheus **ServiceMonitor coverage** is a cross-Unit property: the ServiceMonitor and the Service it selects live in separate Units, so a per-Unit validator can't tell whether a metrics Service is scraped. `cub manage observability` loads a fleet snapshot and joins them. Analysis is over **ConfigHub-managed Units only**. A Service is considered metrics-exposing if it has a port named metrics/http-metrics/monitoring/prometheus/telemetry or a `prometheus.io/scrape=true` annotation. Output is a table; `-o json` gives JSON to parse.
 
 ## When to use
 
@@ -33,10 +33,10 @@ Prometheus **ServiceMonitor coverage** is a cross-Unit property: the ServiceMoni
 
 ## The toolkit
 
-- `cub manage observability snapshot -o table` — per-cluster ServiceMonitor / Service / metrics-Service / workload counts.
-- `cub manage observability coverage -o table` — per metrics-Service, the covering ServiceMonitor (or MISSING).
-- `cub manage observability sidecars -o table` — per workload, telemetry-sidecar presence.
-- `cub manage observability list -o table` — ServiceMonitor + Service explorer.
+- `cub manage observability snapshot` — per-cluster ServiceMonitor / Service / metrics-Service / workload counts.
+- `cub manage observability coverage` — per metrics-Service, the covering ServiceMonitor (or MISSING).
+- `cub manage observability sidecars` — per workload, telemetry-sidecar presence.
+- `cub manage observability list` — ServiceMonitor + Service explorer.
 
 Scope server-side with `--where` + `--component` and the label shorthands (`--environment`, …); `--cluster` / `--namespace` are client-side.
 

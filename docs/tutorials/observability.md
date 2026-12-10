@@ -6,8 +6,8 @@ and stand up enforcement. Every command and block of output below is real.
 
 `cub manage observability` reads and writes ConfigHub Units — it never touches a cluster.
 Its writes create new Unit revisions; rolling those out is a separate `cub unit
-apply`. Read commands default to JSON; add `-o table` for the human view used
-here.
+apply`. Commands print tables, as shown here; add `-o json` for output a
+program parses.
 
 ## Prerequisites
 
@@ -29,7 +29,7 @@ cub manage observability: ready (ConfigHub session valid)
 expose metrics), and workloads:
 
 ```console
-$ cub manage observability snapshot -o table
+$ cub manage observability snapshot
 ...
 5 clusters, 0 ServiceMonitors, 38 Services (0 expose metrics), 41 workloads, 92 units (0 gated, 60 unapplied)
 ```
@@ -44,15 +44,15 @@ dangling ServiceMonitor = low).
 
 `ensure-servicemonitor` reads a Service Unit's labels, namespace, and metrics port
 and makes a matching ServiceMonitor Unit, `<service>-sm`. It creates the Unit, or
-brings an existing one up to date, so a re-run changes nothing. Dry-run shows
+brings an existing one up to date, so a re-run changes nothing. `--dry-run` shows
 exactly what it would create:
 
 ```console
-$ cub manage observability ensure-servicemonitor apptique-dev/frontend --port metrics -o table
+$ cub manage observability ensure-servicemonitor apptique-dev/frontend --port metrics --dry-run
 UNIT         MUTATED  ERROR
 frontend-sm  yes      -
 
-ensure-servicemonitor: 1 of 1 Unit(s) would change (dry-run — pass --commit --change-desc to write)
+ensure-servicemonitor: 1 of 1 Unit(s) would change (dry run: run it without --dry-run, with --change-desc, to write it)
 
 Changes to unit apptique-dev/frontend-sm from ensure-servicemonitor:
 Resource: monitoring.coreos.com/v1/ServiceMonitor apptique/frontend-sm  (added)
@@ -70,8 +70,8 @@ Resource: monitoring.coreos.com/v1/ServiceMonitor apptique/frontend-sm  (added)
 ```
 
 The selector (`app: frontend`) is derived from the Service's own labels, so it
-matches by construction. Re-run with `--commit --change-desc "…"` to create the
-Unit; the report then ends by noting it is not released until
+matches by construction. Run it again without `--dry-run`, with `--change-desc "…"`,
+to create the Unit; the report then ends by noting it is not released until
 `cub release publish apptique-dev`. `ensure-servicemonitor`
 refuses when the Service has no labels or no metrics port and no `--port` — it
 won't guess.
@@ -83,16 +83,16 @@ won't guess.
 has no sidecar:
 
 ```console
-$ cub manage observability sidecars -o table --cluster dev-cluster --namespace apptique
+$ cub manage observability sidecars --cluster dev-cluster --namespace apptique
 CLUSTER      NAMESPACE  KIND        NAME      SIDECAR
 dev-cluster  apptique   Deployment  frontend  -
 ```
 
-Inject it (dry-run by default; committing here):
+Inject it (`--dry-run` would preview it; this writes it):
 
 ```console
 $ cub manage observability inject-sidecar apptique-dev/frontend --image otel/opentelemetry-collector:0.100 \
-    --commit --change-desc "Inject otel sidecar"
+    --change-desc "Inject otel sidecar"
 inject-sidecar: 1 of 1 Unit(s) changed
 ```
 
@@ -100,7 +100,7 @@ Now the sidecar is present — and because `set-path` finds-or-appends by contai
 name, re-running replaces it rather than adding a duplicate:
 
 ```console
-$ cub manage observability sidecars -o table --cluster dev-cluster --namespace apptique
+$ cub manage observability sidecars --cluster dev-cluster --namespace apptique
 CLUSTER      NAMESPACE  KIND        NAME      SIDECAR
 dev-cluster  apptique   Deployment  frontend  otel-collector
 ```
@@ -115,18 +115,18 @@ $ cub manage profile install
 Space common ready
 Profile common/otel-sidecar ready
 
-$ cub manage profile list -o table
+$ cub manage profile list
 PROFILE       FUNCTION  PARAMS  DESCRIPTION
 otel-sidecar  set-path  image   set-path: inject/replace an otel-collector sidecar container (param: image)
 ```
 
 `fleet-edit` applies a profile across a `--where` selector in one operation
-(dry-run first to see the blast radius):
+(preview with `--dry-run` first to see the blast radius):
 
 ```console
 $ cub manage observability fleet-edit --profile otel-sidecar --environment prod \
-    --param image=otel/opentelemetry-collector:0.100
-fleet-edit otel-sidecar: N of N Unit(s) would change (dry-run — pass --commit --change-desc to write)
+    --param image=otel/opentelemetry-collector:0.100 --dry-run
+fleet-edit otel-sidecar: N of N Unit(s) would change (dry run: run it without --dry-run, with --change-desc, to write it)
 ```
 
 Carrying that change on to the Spaces cloned from a base is variant
@@ -138,17 +138,17 @@ this tool.
 ServiceMonitor coverage depends on two Units: the Service, and the ServiceMonitor
 that scrapes it. `guardrails install` stands up a `Warn=true` `vet-cel` rule that
 reads the ServiceMonitors on each Service's cluster -- those of the Units released
-to the same Target -- and wires in-scope Spaces. Adding or changing a
-ServiceMonitor re-runs the rule on the Services that read it:
+to the same Target -- and wires in-scope Spaces; `--dry-run` previews it. Adding
+or changing a ServiceMonitor re-runs the rule on the Services that read it:
 
 ```console
-$ cub manage observability guardrails install -o table          # preview
-$ cub manage observability guardrails install --commit          # apply the pack
-$ cub manage guardrails status -o table           # Units now carrying warnings
+$ cub manage observability guardrails install --dry-run    # preview
+$ cub manage observability guardrails install              # apply the pack
+$ cub manage guardrails status                             # Units now carrying warnings
 ```
 
 Promote the rule to blocking later with
-`cub manage guardrails update observability-servicemonitor-coverage --enforce --commit`.
+`cub manage guardrails update observability-servicemonitor-coverage --enforce`.
 
 ## Reference
 
@@ -156,6 +156,6 @@ Promote the rule to blocking later with
   flat `AND`-only) plus shorthands `--component` / `--environment` / `--region` /
   `--owner` / `--layer` / `--variant`. `--cluster` / `--namespace` are client-side
   display filters.
-- **Discipline**: reads default to JSON (`-o table` for humans); writes are
-  dry-run until `--commit --change-desc`; nothing is published (roll it out with
+- **Discipline**: output is a table (`-o json` for a program); writes require
+  `--change-desc` (`--dry-run` previews them); nothing is published (roll it out with
   `cub release publish <space>` separately); ValidationErrors are never bypassed.

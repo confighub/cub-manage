@@ -36,7 +36,7 @@ labels.
   set-node-selector web-prod/web --selector pool=gpu --selector arch=arm64
 
 Applies to Deployment / StatefulSet / DaemonSet / ReplicaSet / Job (pod template
-at spec.template.spec). Dry-run unless --commit --change-desc; never bypasses
+at spec.template.spec). Writes with --change-desc; --dry-run previews; never bypasses
 ValidationErrors.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -77,7 +77,7 @@ is "key[=value][:effect]":
 
 With a value the operator is Equal; without, it is Exists. Note: a toleration only
 *permits* scheduling onto a tainted node — pair it with a nodeSelector or node
-affinity to actually land there. Dry-run unless --commit --change-desc.`,
+affinity to actually land there. Writes with --change-desc; --dry-run previews.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(tolerations) == 0 {
@@ -115,7 +115,7 @@ affinity term from --required "key=v1,v2" match expressions (operator In). Repea
 
   set-node-affinity web-prod/web --required "topology.kubernetes.io/zone=us-east-1a,us-east-1b"
 
-Dry-run unless --commit --change-desc; never bypasses ValidationErrors.`,
+Writes with --change-desc; --dry-run previews; never bypasses ValidationErrors.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(required) == 0 {

@@ -10,6 +10,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -32,6 +33,13 @@ import (
 // observedUnitIDAnnotation names, on an observed Unit, the Unit that declares the
 // resource it mirrors.
 const observedUnitIDAnnotation = "confighub.com/observed-unit-id"
+
+// observedSpaceIDAnnotation and observedResourceAnnotation name, on an observed Unit, the Space
+// of the Unit declaring the resource, and the resource, as "<type> <namespace>/<name>".
+const (
+	observedSpaceIDAnnotation  = "confighub.com/observed-space-id"
+	observedResourceAnnotation = "confighub.com/observed-resource"
+)
 
 // variantGuard is recorded on the requests and limits rightsize writes in a Unit
 // that has an upstream, so that a promotion from it does not overwrite them.
@@ -83,6 +91,15 @@ type rightsizeSkip struct {
 	ForgoneSaving float64 `json:"forgoneSaving,omitempty"`
 }
 
+// declaringSpace is a Space declaring observed VPAs, with the labels the filter flags select
+// Spaces by and the namespaces of its VPAs.
+type declaringSpace struct {
+	Space      string            `json:"space"`
+	Labels     map[string]string `json:"labels,omitempty"`
+	Namespaces []string          `json:"namespaces"`
+	VPAs       int               `json:"vpas"`
+}
+
 type rightsizeReport struct {
 	Changes []rightsizeRow `json:"changes"`
 	// MonthlySaving is the changes' saving a month at the minimum replicas.
@@ -94,9 +111,13 @@ type rightsizeReport struct {
 	Runtime  []runtimeRow    `json:"runtime,omitempty"`
 	Skipped  []rightsizeSkip `json:"skipped,omitempty"`
 	// OutOfScope counts the observed VPAs declared by Units the filter leaves out.
-	OutOfScope int           `json:"outOfScope,omitempty"`
-	Filter     string        `json:"filter,omitempty"`
-	Result     *write.Report `json:"result,omitempty"`
+	OutOfScope int `json:"outOfScope,omitempty"`
+	// DeclaredIn are the Spaces declaring the observed VPAs, and their namespaces, when the
+	// filter leaves out every one of them: what to scope by, since a filter matching nothing
+	// says nothing of why.
+	DeclaredIn []declaringSpace `json:"declaredIn,omitempty"`
+	Filter     string           `json:"filter,omitempty"`
+	Result     *write.Report    `json:"result,omitempty"`
 }
 
 // unitEdit is the edit of one workload Unit: every container change of every
@@ -180,7 +201,7 @@ guard only when its reason no longer holds.
 Scope the workloads with --where and the shorthand flags, --cluster and
 --namespace.
 
-This is a dry run unless you pass --commit --change-desc "…". It never
+It writes with --change-desc "…"; --dry-run previews it. It never
 publishes a Release.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -251,10 +272,10 @@ publishes a Release.`,
 				}
 			}
 			printRightsizeReport(cmd.OutOrStdout(), rep)
-			if len(results) == 0 {
-				return nil
+			if len(results) > 0 {
+				write.ReportOutcome(cmd, "rightsize", "", ch.DryRun(), results...)
 			}
-			return write.ReportMutations(cmd, "rightsize", "", ch.DryRun(), managerkit.OutputTable, results...)
+			return nil
 		},
 	}
 	kit.AddOutputFlag(cmd, &output)
@@ -314,13 +335,34 @@ func planRightsize(ctx context.Context, client *cubapi.Client, snap *snapshot.Sn
 	}
 	rep := &rightsizeReport{Changes: []rightsizeRow{}}
 	edits := map[string]*unitEdit{}
+	outside := map[string]*declaringSpace{} // by Space ID
+	inScope := 0
+	leftOut := func(u *goclientnew.Unit) {
+		rep.OutOfScope++
+		id := u.Annotations[observedSpaceIDAnnotation]
+		if id == "" {
+			return
+		}
+		d := outside[id]
+		if d == nil {
+			d = &declaringSpace{}
+			outside[id] = d
+		}
+		d.VPAs++
+		// The annotation is "<type> <namespace>/<name>".
+		if _, ref, ok := strings.Cut(u.Annotations[observedResourceAnnotation], " "); ok {
+			if ns, _, ok := strings.Cut(ref, "/"); ok && !slices.Contains(d.Namespaces, ns) {
+				d.Namespaces = append(d.Namespaces, ns)
+			}
+		}
+	}
 	for _, ou := range observed {
 		if ou.Unit == nil {
 			continue
 		}
 		decls := byUnit[ou.Unit.Annotations[observedUnitIDAnnotation]]
 		if len(decls) == 0 {
-			rep.OutOfScope++
+			leftOut(ou.Unit)
 			continue
 		}
 		data, err := cubapi.UnitData(ctx, client, ou.Unit.SpaceID, ou.Unit.UnitID)
@@ -338,9 +380,10 @@ func planRightsize(ctx context.Context, client *cubapi.Client, snap *snapshot.Sn
 			}
 		}
 		if d == nil {
-			rep.OutOfScope++
+			leftOut(ou.Unit)
 			continue
 		}
+		inScope++
 		v, c := d.vpa, d.cluster
 		skip := func(container, resource, reason string) *rightsizeSkip {
 			rep.Skipped = append(rep.Skipped, rightsizeSkip{Cluster: c.Cluster, Namespace: v.Namespace, VPA: v.Name, Container: container, Resource: resource, Reason: reason})
@@ -440,6 +483,23 @@ func planRightsize(ctx context.Context, client *cubapi.Client, snap *snapshot.Sn
 		}
 		return false
 	})
+	if inScope == 0 && len(outside) > 0 {
+		spaces, err := cubapi.ListSpaces(ctx, client, cubapi.Where{}.InStrings("SpaceID", sortedKeys(outside)),
+			cubapi.ListOpts{Select: "SpaceID,Slug,Labels"})
+		if err != nil {
+			return nil, nil, fmt.Errorf("list the Spaces declaring VerticalPodAutoscalers: %w", err)
+		}
+		for _, es := range spaces {
+			if es.Space == nil {
+				continue
+			}
+			d := outside[es.Space.SpaceID.String()]
+			d.Space, d.Labels = es.Space.Slug, es.Space.Labels
+			slices.Sort(d.Namespaces)
+			rep.DeclaredIn = append(rep.DeclaredIn, *d)
+		}
+		sort.Slice(rep.DeclaredIn, func(i, j int) bool { return rep.DeclaredIn[i].Space < rep.DeclaredIn[j].Space })
+	}
 	out := make([]*unitEdit, 0, len(edits))
 	for _, id := range sortedKeys(edits) {
 		out = append(out, edits[id])
@@ -531,18 +591,7 @@ func (e *unitEdit) change(ch cubapi.Change, commit write.CommitFlags) cubapi.Cha
 
 func printRightsizeReport(w io.Writer, rep *rightsizeReport) {
 	if len(rep.Changes) > 0 {
-		tw := tabwriter.NewWriter(w, 0, 2, 2, ' ', 0)
-		fmt.Fprintln(tw, "CLUSTER\tNAMESPACE\tWORKLOAD\tCONTAINER\tRESOURCE\tREQUEST\tLIMIT\tSAVING/MONTH\tUNIT")
-		for _, r := range rep.Changes {
-			unit := kit.UnitLabel(r.Space, r.Unit)
-			if r.Guarded {
-				unit += " (guarded)"
-			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.Cluster, kit.Dash(r.Namespace), r.WorkloadKind+"/"+r.Workload,
-				r.Container, r.Resource, fromTo(r.OldRequest, r.NewRequest), fromTo(r.OldLimit, r.NewLimit), saving(r.MonthlySaving), unit)
-		}
-		_ = tw.Flush()
-		fmt.Fprintln(w)
+		printRightsizeChanges(w, rep.Changes)
 		for _, r := range rep.Changes {
 			if r.Note != "" {
 				fmt.Fprintf(w, "%s %s/%s container %s %s: %s\n", r.Cluster, kit.Dash(r.Namespace), r.Workload, r.Container, r.Resource, r.Note)
@@ -605,6 +654,64 @@ func printRightsizeReport(w io.Writer, rep *rightsizeReport) {
 		summary += fmt.Sprintf("; %d observed VerticalPodAutoscaler(s) outside the filter", rep.OutOfScope)
 	}
 	kit.Fprintln(w, summary)
+	if len(rep.DeclaredIn) > 0 {
+		kit.Fprintln(w, "\nThe filter leaves out every one. They are declared in these Spaces, which --where and the label\nflags select by their labels, and --namespace by the namespace:")
+		for _, d := range rep.DeclaredIn {
+			kit.Fprintln(w, fmt.Sprintf("  %s (%s): %d in namespace %s", d.Space, labelList(d.Labels), d.VPAs, strings.Join(d.Namespaces, ", ")))
+		}
+	}
+}
+
+// printRightsizeChanges prints the changes a table per cluster, namespace and Space, which would
+// otherwise repeat on every row and take most of its width.
+func printRightsizeChanges(w io.Writer, changes []rightsizeRow) {
+	type group struct{ cluster, namespace, space string }
+	var groups []group
+	rows := map[group][]rightsizeRow{}
+	for _, r := range changes {
+		g := group{r.Cluster, r.Namespace, r.Space}
+		if _, ok := rows[g]; !ok {
+			groups = append(groups, g)
+		}
+		rows[g] = append(rows[g], r)
+	}
+	for _, g := range groups {
+		rs := rows[g]
+		heading := fmt.Sprintf("%s, namespace %s, Space %s", g.cluster, kit.Dash(g.namespace), g.space)
+		allGuarded := !slices.ContainsFunc(rs, func(r rightsizeRow) bool { return !r.Guarded })
+		if allGuarded {
+			heading += " (a variant: the new values are guarded Override=Upstream)"
+		}
+		fmt.Fprintln(w, heading+":")
+		tw := tabwriter.NewWriter(w, 0, 2, 2, ' ', 0)
+		fmt.Fprintln(tw, "  WORKLOAD\tCONTAINER\tRESOURCE\tREQUEST\tLIMIT\tSAVING/MONTH\tUNIT")
+		for _, r := range rs {
+			workload := r.Workload
+			if r.WorkloadKind != "Deployment" {
+				workload = r.WorkloadKind + "/" + r.Workload
+			}
+			unit := r.Unit
+			if r.Guarded && !allGuarded {
+				unit += " (guarded)"
+			}
+			fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t%s\t%s\t%s\n", workload, r.Container, r.Resource,
+				fromTo(r.OldRequest, r.NewRequest), fromTo(r.OldLimit, r.NewLimit), saving(r.MonthlySaving), unit)
+		}
+		_ = tw.Flush()
+		fmt.Fprintln(w)
+	}
+}
+
+// labelList is a Space's labels as KEY=VALUE, in key order.
+func labelList(labels map[string]string) string {
+	if len(labels) == 0 {
+		return "no labels"
+	}
+	keys := slices.Sorted(maps.Keys(labels))
+	for i, k := range keys {
+		keys[i] = k + "=" + labels[k]
+	}
+	return strings.Join(keys, ", ")
 }
 
 // saving is a monthly saving, negative for a cost.

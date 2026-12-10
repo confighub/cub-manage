@@ -1,6 +1,6 @@
 ---
 name: namespace-pod-security
-description: 'Report which Pod Security Standard (privileged / baseline / restricted) each namespace''s workloads meet in ConfigHub, and which Units and resources keep a namespace from a stricter level, using the cub manage namespace CLI. Use for "what pod security level can we enforce?", "which namespaces could be restricted?", "what is blocking baseline in monitoring?", "would enforcing restricted break anything?", "is any namespace''s enforce label rejecting its own pods?", "which namespaces have no pod-security label?". Not for the ranked findings list (use namespace-findings); read-only, ConfigHub-managed Units only.'
+description: 'Which Pod Security level (privileged, baseline, restricted) each namespace''s workloads meet, and what keeps one from a stricter level. Not for the ranked findings (namespace-findings) or setting the level (namespace-backfill).'
 phase: verify
 allowed-tools: Bash(cub manage namespace --help) Bash(cub manage namespace * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage namespace pod-security) Bash(cub manage namespace pod-security --*)
 ---
@@ -15,7 +15,7 @@ A namespace's enforce label decides which pods admission accepts. Raising it is 
 
 ## When to use
 
-- "What pod security level could each namespace enforce?" → `pod-security -o table`.
+- "What pod security level could each namespace enforce?" → `pod-security`.
 - "Which namespaces could be tightened?" → `pod-security --status tightenable`.
 - "Is any namespace enforcing a level its workloads fail?" → `pod-security --status violating`.
 - "Which namespaces have no pod-security label?" → `pod-security --status unlabeled`.
@@ -39,8 +39,8 @@ A namespace's enforce label decides which pods admission accepts. Raising it is 
 Per namespace: workloads, the enforce label, the achievable level, a status, and the blockers for the next level (Space, Unit, Kind/name, and the failed checks).
 
 ```bash
-cub manage namespace pod-security -o table
-cub manage namespace pod-security --status violating -o table
+cub manage namespace pod-security
+cub manage namespace pod-security --status violating
 cub manage namespace pod-security --namespace monitoring
 cub manage namespace pod-security --version v1.30      # a Kubernetes minor version's standards instead of latest
 ```

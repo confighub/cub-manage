@@ -5,7 +5,7 @@
       "id": 1,
       "name": "all-findings",
       "prompt": "What autoscaling problems do we have?",
-      "expected_output": "Runs `cub manage preflight` then `cub manage autoscale findings` (JSON or -o table) and reports pinned autoscalers, workloads without an autoscaler, and PDB-vs-minReplicas conflicts, most-severe first. Read-only.",
+      "expected_output": "Runs `cub manage preflight` then `cub manage autoscale findings` (a table, or -o json) and reports pinned autoscalers, workloads without an autoscaler, and PDB-vs-minReplicas conflicts, most-severe first. Read-only.",
       "files": []
     },
     {

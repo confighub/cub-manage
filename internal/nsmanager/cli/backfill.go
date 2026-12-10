@@ -39,7 +39,7 @@ re-homes it without reading the policies themselves.
 
 This is the half the installer's 'new'/'upload' doesn't cover (greenfield only).
 Re-runs are idempotent (already-present clones are reported, not duplicated).
-Dry-run unless --commit --change-desc. A dry run checks each clone, but cannot
+Writes with --change-desc; --dry-run previews. A dry run checks each clone, but cannot
 show what set-namespace would change in Units that do not exist yet.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {

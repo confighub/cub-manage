@@ -1,6 +1,6 @@
 ---
 name: rbac-whocan
-description: 'Answer Kubernetes effective-access questions across a ConfigHub fleet with the cub manage rbac CLI: "who can VERB RESOURCE?" and the inverse "what can SUBJECT do?". Use for "who can delete secrets in prod?", "who can exec into pods?", "what can the ci-deployer service account do?", "which subjects have access to configmaps in payments?", "can anyone create clusterrolebindings?". Resolves RoleBindings/ClusterRoleBindings through their roles (including ClusterRole aggregation) and honors namespace scope and resourceNames. Not for inventory/listing (use rbac-audit) or risk/hygiene findings (use rbac-findings); not for live cluster authorization (use kubectl auth can-i).'
+description: 'Who can do VERB on RESOURCE, or what a subject can do, through its bindings and roles as ConfigHub stores them. Not for the inventory (rbac-audit) or risks (rbac-findings).'
 phase: verify
 allowed-tools: Bash(cub manage rbac --help) Bash(cub manage rbac * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage rbac who-can *) Bash(cub manage rbac access *)
 ---
@@ -73,7 +73,7 @@ Subject format is `Kind:Name`, or `ServiceAccount:namespace/name` for a ServiceA
 
 - Narrow the fleet with a single Unit `--where` filter (may reference Unit, Space, and Target attributes, e.g. `--where "Unreleasable = false"`), or the label shorthands `--component` / `--environment` / `--region` / `--owner` / `--layer` / `--variant` (each expands to `Space.Labels.<Key> = '<value>'`, e.g. `--environment prod`). ConfigHub `where` is flat AND-only — no parentheses, no OR; the shorthands AND onto any `--where`.
 - `--cluster` and `--namespace` on `who-can` and `access` are client-side display filters (`--namespace` restricts to grants effective in that namespace), not part of the server query.
-- JSON by default; `-o table` for humans. Pipe JSON into `jq` for grouping/counting.
+- A table by default; `-o json` for a program, such as `jq` for grouping and counting.
 
 ## Interpreting results
 

@@ -5,7 +5,7 @@
       "id": 1,
       "name": "ranked-findings",
       "prompt": "What observability gaps do we have, most important first?",
-      "expected_output": "Runs `cub manage preflight` then `cub manage observability findings` (JSON or -o table), most-severe first. Read-only.",
+      "expected_output": "Runs `cub manage preflight` then `cub manage observability findings` (a table, or -o json), most-severe first. Read-only.",
       "files": []
     },
     {

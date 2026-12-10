@@ -1,6 +1,6 @@
 ---
 name: autoscale-audit
-description: 'Inventory and report Kubernetes autoscaling stored in ConfigHub across a fleet with the cub manage autoscale CLI — HorizontalPodAutoscalers, KEDA ScaledObjects and VerticalPodAutoscalers: each one''s target, an HPA''s or ScaledObject''s min/max replicas and whether it is pinned (min == max), and a VPA''s update mode. Use for "what autoscalers do we have?", "list our HPAs / ScaledObjects / VPAs", "which VPAs only recommend?", "which workloads are autoscaled?", "per-cluster autoscaler counts", "is autoscaler X pinned?", "what does prod cost?", "our most expensive workloads". Not for autoscaling findings/anti-patterns (use autoscale-findings), edits or HPA→KEDA conversion (use autoscale-edit), or live cluster state (use kubectl); analysis is over ConfigHub-managed Units only.'
+description: 'List the HPAs, KEDA ScaledObjects and VPAs in ConfigHub, their targets, ranges and modes, and what workloads cost. Use for "what autoscalers do we have?" or "what does prod cost?". Not for problems (autoscale-findings) or edits (autoscale-edit).'
 phase: verify
 allowed-tools: Bash(cub manage autoscale --help) Bash(cub manage autoscale * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage autoscale snapshot) Bash(cub manage autoscale snapshot *) Bash(cub manage autoscale list) Bash(cub manage autoscale list *) Bash(cub manage autoscale cost) Bash(cub manage autoscale cost *)
 ---
@@ -11,7 +11,7 @@ Report the autoscaling ConfigHub holds — HorizontalPodAutoscalers, KEDA Scaled
 
 ## Why this matters
 
-`cub manage autoscale` loads a fleet snapshot of autoscalers and the workloads they target, so you can see at a glance which workloads scale, what their replica bounds are, and which autoscalers are **pinned** (`min == max`, so they can't actually scale). Clusters are ConfigHub Targets, named by Target slug, or `<space>/<slug>` where Targets in more than one Space share the slug; Units whose Space has no release Target are under `None`. Analysis is over **ConfigHub-managed Units only**. Output is JSON by default; add `-o table` for humans.
+`cub manage autoscale` loads a fleet snapshot of autoscalers and the workloads they target, so you can see at a glance which workloads scale, what their replica bounds are, and which autoscalers are **pinned** (`min == max`, so they can't actually scale). Clusters are ConfigHub Targets, named by Target slug, or `<space>/<slug>` where Targets in more than one Space share the slug; Units whose Space has no release Target are under `None`. Analysis is over **ConfigHub-managed Units only**. Output is a table; `-o json` gives JSON to parse.
 
 ## When to use
 
@@ -35,9 +35,9 @@ Report the autoscaling ConfigHub holds — HorizontalPodAutoscalers, KEDA Scaled
 
 ## The toolkit
 
-- `cub manage autoscale snapshot -o table` — per-cluster HPA / ScaledObject / VPA / workload / autoscaled / PDB counts (autoscaled counts workloads an HPA or ScaledObject scales).
-- `cub manage autoscale cost -o table` — what each Deployment's and StatefulSet's requests cost a month: requests × replicas (an autoscaler's minimum, with its maximum beside it) × its region's rates, most expensive first, with per-cluster totals. Rates come from the Space's `Region` (and `Provider`) label; a Space with no Region is priced at the default region, and says so. `--rates <file>` replaces the built-in rounded list prices. It is the cost of what the requests reserve, not a bill: say so when reporting it. A container requesting no cpu or memory adds nothing, and is listed.
-- `cub manage autoscale list -o table` — per-autoscaler kind, target, min/max, whether it's pinned, and a VPA's update mode (`--kind HorizontalPodAutoscaler|ScaledObject|VerticalPodAutoscaler`, `--cluster`, `--namespace`). JSON is an array of rows (`cluster`, `kind`, `name`, `namespace`, `space`, `unit`, plus `targetKind`, `targetName`, `min`, `max`, `pinned`, `updateMode`).
+- `cub manage autoscale snapshot` — per-cluster HPA / ScaledObject / VPA / workload / autoscaled / PDB counts (autoscaled counts workloads an HPA or ScaledObject scales).
+- `cub manage autoscale cost` — what each Deployment's and StatefulSet's requests cost a month: requests × replicas (an autoscaler's minimum, with its maximum beside it) × its region's rates, most expensive first, with per-cluster totals. Rates come from the Space's `Region` (and `Provider`) label; a Space with no Region is priced at the default region, and says so. `--rates <file>` replaces the built-in rounded list prices. It is the cost of what the requests reserve, not a bill: say so when reporting it. A container requesting no cpu or memory adds nothing, and is listed.
+- `cub manage autoscale list` — per-autoscaler kind, target, min/max, whether it's pinned, and a VPA's update mode (`--kind HorizontalPodAutoscaler|ScaledObject|VerticalPodAutoscaler`, `--cluster`, `--namespace`). With `-o json`, it is an array of rows (`cluster`, `kind`, `name`, `namespace`, `space`, `unit`, plus `targetKind`, `targetName`, `min`, `max`, `pinned`, `updateMode`).
 
 ### Scoping
 

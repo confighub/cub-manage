@@ -6,7 +6,7 @@ stand up enforcement. Every command and block of output below is real.
 
 `cub manage autoscale` reads and writes ConfigHub Units — it never touches a cluster. Its
 writes create new Unit revisions; rolling those out is a separate `cub unit
-apply`. Read commands default to JSON; add `-o table` for the human view used here.
+apply`. Commands print tables, as shown here; add `-o json` for output a program parses.
 
 ## Prerequisites
 
@@ -27,7 +27,7 @@ cub manage autoscale: ready (ConfigHub session valid)
 (and how many are actually autoscaled), and PodDisruptionBudgets.
 
 ```console
-$ cub manage autoscale snapshot -o table
+$ cub manage autoscale snapshot
 CLUSTER                                 HPAS  SCALEDOBJECTS  WORKLOADS  AUTOSCALED  PDBS  UNITS
 cluster-worker-kubernetes-yaml-cluster  0     0              1          0           0     6
 dev-cluster                             0     0              19         0           0     33
@@ -43,7 +43,7 @@ prod-cluster                            0     0              19         0       
 (`HorizontalPodAutoscaler` or `ScaledObject`), `--cluster` and `--namespace`:
 
 ```console
-$ cub manage autoscale list -o table --where "Slug LIKE '%hpa%'"
+$ cub manage autoscale list --where "Slug LIKE '%hpa%'"
 CLUSTER         NAMESPACE  KIND          NAME  TARGET          MIN  MAX  PINNED  UNIT
 nsmgr-proto-m3  m3app      HPA           web   Deployment/web  5    15   no      nsmgr-proto-m3/autoscale-test-hpa
 nsmgr-proto-m3  m3app      ScaledObject  web   web             2    10   no      nsmgr-proto-m3/web-hpa
@@ -62,10 +62,10 @@ nsmgr-proto-m3  m3app      ScaledObject  web   web             2    10   no     
 - **missing-autoscaler** — a Deployment/StatefulSet nothing autoscales.
 
 ```console
-$ cub manage autoscale findings -o table --severity medium
+$ cub manage autoscale findings --severity medium
 No findings.
 
-$ cub manage autoscale findings -o table --cluster dev-cluster | head -4
+$ cub manage autoscale findings --cluster dev-cluster | head -4
 SEVERITY  ANALYZER            CLUSTER      NAMESPACE  KIND        NAME      MESSAGE
 Low       missing-autoscaler  dev-cluster  appchat    Deployment  backend   no HorizontalPodAutoscaler or ScaledObject targets this workload
 Low       missing-autoscaler  dev-cluster  appchat    Deployment  frontend  no HorizontalPodAutoscaler or ScaledObject targets this workload
@@ -73,18 +73,18 @@ Low       missing-autoscaler  dev-cluster  appchat    Deployment  frontend  no H
 
 ## 4. Edit an HPA as data
 
-`set-hpa` edits an HPA's replica bounds and cpu/memory targets. Writes are dry-run
-by default; `--commit --change-desc` writes the revision:
+`set-hpa` edits an HPA's replica bounds and cpu/memory targets. `--dry-run`
+previews a write; `--change-desc` writes the revision:
 
 ```console
-$ cub manage autoscale set-hpa nsmgr-proto-m3/autoscale-test-hpa --min 3 --max 20 --cpu 65 -o table
+$ cub manage autoscale set-hpa nsmgr-proto-m3/autoscale-test-hpa --min 3 --max 20 --cpu 65 --dry-run
 UNIT                MUTATED  ERROR
 autoscale-test-hpa  yes      -
 
-set-hpa: 1 of 1 Unit(s) would change (dry-run — pass --commit --change-desc to write)
+set-hpa: 1 of 1 Unit(s) would change (dry run: run it without --dry-run, with --change-desc, to write it)
 
 $ cub manage autoscale set-hpa nsmgr-proto-m3/autoscale-test-hpa --min 3 --max 20 --cpu 65 \
-    --commit --change-desc "raise bounds to 3-20, cpu 65%" -o table
+    --change-desc "raise bounds to 3-20, cpu 65%"
 UNIT                MUTATED  ERROR
 autoscale-test-hpa  yes      -
 
@@ -103,14 +103,14 @@ Profile common/hpa-conservative ready
 Profile common/hpa-aggressive ready
 Profile common/hpa-range ready
 
-$ cub manage profile list -o table
+$ cub manage profile list
 PROFILE           FUNCTION  PARAMS   DESCRIPTION
 hpa-aggressive    set-yq    -        set-yq: pack tighter — cpu target 85% average Utilization (fewer replicas)
 hpa-conservative  set-yq    -        set-yq: scale out early — cpu target 60% average Utilization (more headroom)
 hpa-range         set-yq    min,max  set-yq: set minReplicas/maxReplicas (params: min, max)
 
 $ cub manage profile apply hpa-range nsmgr-proto-m3/autoscale-test-hpa \
-    --param min=5 --param max=15 --commit --change-desc "apply hpa-range 5-15" -o table
+    --param min=5 --param max=15 --change-desc "apply hpa-range 5-15"
 UNIT                MUTATED  ERROR
 autoscale-test-hpa  yes      -
 
@@ -124,16 +124,16 @@ Not released: 'cub release publish nsmgr-proto-m3' releases a Space's Units to i
 `convert-keda` rewrites an HPA as an equivalent KEDA ScaledObject — preserving
 `min`/`max` and cpu/memory metrics — by running the `convert-hpa-to-keda` function
 in an embedded executor **in-process** (no server-side function). It reports
-like every other write: a dry run shows what the conversion would change, the
+like every other write: `--dry-run` shows what the conversion would change, the
 HorizontalPodAutoscaler deleted and the ScaledObject added. A Unit with no
 HorizontalPodAutoscaler is reported unchanged.
 
 ```console
-$ cub manage autoscale convert-keda nsmgr-proto-m3/autoscale-test-hpa -o table
+$ cub manage autoscale convert-keda nsmgr-proto-m3/autoscale-test-hpa --dry-run
 UNIT                MUTATED  ERROR
 autoscale-test-hpa  yes      -
 
-convert-keda: 1 of 1 Unit(s) would change (dry-run — pass --commit --change-desc to write)
+convert-keda: 1 of 1 Unit(s) would change (dry run: run it without --dry-run, with --change-desc, to write it)
 
 Changes to unit nsmgr-proto-m3/autoscale-test-hpa from convert-keda:
 Resource: autoscaling/v2/HorizontalPodAutoscaler m3app/web  (deleted)
@@ -164,14 +164,15 @@ for you to add.
 ## 6. Fleet-wide
 
 To change many autoscalers at once, `fleet-edit` applies a profile across a
-`--where` selector in one operation (dry-run first to see the blast radius):
+`--where` selector in one operation (preview with `--dry-run` first to see the
+blast radius):
 
 ```console
-$ cub manage autoscale fleet-edit --profile hpa-conservative --where "Slug = 'autoscale-test-hpa'" -o table
+$ cub manage autoscale fleet-edit --profile hpa-conservative --where "Slug = 'autoscale-test-hpa'" --dry-run
 SPACE           UNIT                MUTATED  ERROR
 nsmgr-proto-m3  autoscale-test-hpa  yes      -
 
-fleet-edit hpa-conservative: 1 of 1 Unit(s) would change (dry-run — pass --commit --change-desc to write)
+fleet-edit hpa-conservative: 1 of 1 Unit(s) would change (dry run: run it without --dry-run, with --change-desc, to write it)
 ```
 
 Carrying that change on to the Spaces cloned from a base is variant
@@ -185,7 +186,7 @@ it only recommends, and the requests stay ConfigHub's to set. Add it where the
 workload is defined, a base, and promote it to the variants:
 
 ```console
-$ cub manage autoscale ensure-vpa vpabase/web --commit --change-desc "add a VPA" -o table
+$ cub manage autoscale ensure-vpa vpabase/web --change-desc "add a VPA"
 ```
 
 With the VPA recommender on each cluster, and k8sbot observing
@@ -194,20 +195,22 @@ cluster, `rightsize` sets each container's requests to the recommendation.
 Limits are left as they are, since what a container reserves, and costs, is its
 requests, and a lower limit buys only OOM kills and throttling; a request within
 `--tolerance` (10%) is left as it is; a container the configuration does not
-have is skipped:
+have is skipped. `--dry-run` previews it:
 
 ```console
-$ cub manage autoscale rightsize --where "Space.Slug = 'vpa-prod'" -o table
-CLUSTER  NAMESPACE  WORKLOAD        CONTAINER  RESOURCE  REQUEST        LIMIT        UNIT
-prod-1   shop       Deployment/web  app        cpu       500m → 163m    1            vpa-prod/web (guarded)
-prod-1   shop       Deployment/web  app        memory    512Mi → 260Mi  1Gi          vpa-prod/web (guarded)
-prod-1   shop       Deployment/web  sidecar    cpu       100m → 11m     -            vpa-prod/web (guarded)
+$ cub manage autoscale rightsize --where "Space.Slug = 'vpa-prod'" --dry-run
+prod-1, namespace shop, Space vpa-prod (a variant: the new values are guarded Override=Upstream):
+  WORKLOAD  CONTAINER  RESOURCE  REQUEST        LIMIT  SAVING/MONTH  UNIT
+  web       app        cpu       500m → 163m    1      $7.63         web
+  web       app        memory    512Mi → 260Mi  1Gi    $0.72         web
+  web       sidecar    cpu       100m → 11m     -      $2.01         web
 
 Left as they are:
   prod-1 shop/web-vpa container sidecar memory: request 64Mi is within 10% of 58Mi
   prod-1 shop/web-vpa container istio-proxy: Deployment web's configuration has no such container
 
-3 request(s) to change
+3 request(s) to change, saving $10.36 a month at the minimum replicas
+rightsize: 1 of 1 Unit(s) would change (dry run: run it without --dry-run, with --change-desc, to write it)
 ```
 
 `--limits ratio` lowers each limit with its request instead, keeping their ratio
@@ -223,8 +226,9 @@ limit, and a `GOMAXPROCS` that was the CPU limit rounded up stays so. For a JVM
 at `-Xmx384m` whose memory the VPA puts at 200Mi, with `--limits ratio`:
 
 ```console
-CLUSTER  NAMESPACE  WORKLOAD              CONTAINER  RESOURCE  REQUEST        LIMIT          UNIT
-prod-1   shop       Deployment/adservice  server     memory    400Mi → 200Mi  600Mi → 512Mi  vpa-prod/adservice (guarded)
+prod-1, namespace shop, Space vpa-prod (a variant: the new values are guarded Override=Upstream):
+  WORKLOAD   CONTAINER  RESOURCE  REQUEST        LIMIT          SAVING/MONTH  UNIT
+  adservice  server     memory    400Mi → 200Mi  600Mi → 512Mi  $0.57         adservice
 
 prod-1 shop/adservice container server memory: limit kept at 512Mi, so the JVM's -Xmx384m heap (env JAVA_TOOL_OPTIONS) is at most 75% of it
 
@@ -256,7 +260,7 @@ rates of the region in its Space's `Region` label. It is not the bill, which
 depends on how pods pack onto nodes:
 
 ```console
-$ cub manage autoscale cost --where "Space.Slug LIKE 'vpa-prod%'" -o table
+$ cub manage autoscale cost --where "Space.Slug LIKE 'vpa-prod%'"
 CLUSTER  NAMESPACE  WORKLOAD             REPLICAS  CPU/POD  MEMORY/POD  MONTHLY                   UNIT
 prod-1   shop       Deployment/web       2         1        1Gi         $51.10                    vpa-prod/web
 prod-1   shop       Deployment/frontend  3-10      0.5      0.25Gi      $36.13 ($120.45 at most)  vpa-prod/frontend
@@ -276,11 +280,11 @@ The built-in rates are rounded list prices for a few aws and gcp regions;
 
 `guardrails install` stands up a `Warn=true` Trigger in the `common`
 Space, labeled `Pack: autoscale`, and adds the `autoscale` group to each
-in-scope Space's `WhereTrigger`. It's dry-run by default and conservative — it
+in-scope Space's `WhereTrigger`; `--dry-run` previews it. It's conservative — it
 skips Spaces that already select Triggers their own way:
 
 ```console
-$ cub manage autoscale guardrails install --commit -o table
+$ cub manage autoscale guardrails install
 Guardrail group "autoscale" ready in common.
   ...
 Applied — guardrail group "autoscale" in policy Space "common"
@@ -299,16 +303,18 @@ Schema validation is not autoscaling's: the tool-level `basic` group's
 `validate` rule (`vet-schemas`) validates every mutation against the
 Kubernetes/CRD schema catalog — the **post-convert check** for `convert-keda`,
 since `keda.sh` is in the catalog. Install it on its own with
-`cub manage guardrails install --commit`. A committed ScaledObject passes:
+`cub manage guardrails install --where-target ''`: the group has rules for
+Targets, and `--where-target` names the Targets to wire, `''` for none. A
+written ScaledObject passes:
 
 ```console
 $ cub function do --space nsmgr-proto-m3 --where "Slug = 'web-hpa'" vet-schemas
   Passed: true  Function: vet-schemas
 ```
 
-`cub manage guardrails status -o table` lists Units now carrying warnings. Promote a rule to
+`cub manage guardrails status` lists Units now carrying warnings. Promote a rule to
 blocking later with
-`cub manage guardrails update autoscale-not-pinned --enforce --commit`.
+`cub manage guardrails update autoscale-not-pinned --enforce`.
 
 ## Reference
 
@@ -316,8 +322,8 @@ blocking later with
   flat `AND`-only) plus shorthands `--component` / `--environment` / `--region` /
   `--owner` / `--layer` / `--variant`. `--cluster` / `--namespace` (on read
   commands) are client-side display filters.
-- **Discipline**: reads default to JSON (`-o table` for humans); writes are
-  dry-run until `--commit --change-desc`; nothing is released (roll it out with
+- **Discipline**: output is a table (`-o json` for a program); writes require
+  `--change-desc` (`--dry-run` previews them); nothing is released (roll it out with
   `cub release publish <space>` separately); ValidationErrors are never bypassed.
 - **HPA → KEDA** runs client-side in an embedded executor; deploying ScaledObjects
   needs the KEDA operator in the target cluster.

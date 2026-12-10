@@ -1,6 +1,6 @@
 ---
 name: observability-findings
-description: 'Produce severity-ranked observability findings across a ConfigHub fleet with the cub manage observability CLI — a metrics-exposing Service with no ServiceMonitor selecting it (the cross-Unit coverage join), and a dangling ServiceMonitor that selects nothing. Use for "what observability gaps do we have?", "which metrics Services are not scraped?", "any ServiceMonitors selecting nothing?", "observability findings for the checkout component". Not for the raw coverage report (use observability-audit), fixes (use observability-instrument), or live cluster state (use kubectl); analysis is over ConfigHub-managed Units only.'
+description: 'Observability gaps in ConfigHub: metrics Services no ServiceMonitor scrapes, and ServiceMonitors that select nothing. Not for the inventory (observability-audit) or fixes (observability-instrument).'
 phase: verify
 allowed-tools: Bash(cub manage observability --help) Bash(cub manage observability * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage observability findings) Bash(cub manage observability findings *)
 ---
@@ -36,7 +36,7 @@ Analysis is over **ConfigHub-managed Units only**.
 
 ## The toolkit
 
-- `cub manage observability findings -o table` — severity-ranked findings (`--severity`, `--analyzer unmonitored-service|dangling-servicemonitor`, `--cluster`, `--namespace`).
+- `cub manage observability findings` — severity-ranked findings (`--severity`, `--analyzer unmonitored-service|dangling-servicemonitor`, `--cluster`, `--namespace`).
 
 ## Stop conditions
 

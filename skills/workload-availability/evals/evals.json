@@ -5,7 +5,7 @@
       "id": 1,
       "name": "uncovered-workloads",
       "prompt": "Which multi-replica workloads have no PodDisruptionBudget?",
-      "expected_output": "Runs `cub manage preflight` then `cub manage workload availability` (optionally --issues-only / -o table) and reports the multi-replica workloads whose PDB column is MISSING. Read-only; does not fall back to kubectl.",
+      "expected_output": "Runs `cub manage preflight` then `cub manage workload availability` (optionally --issues-only) and reports the multi-replica workloads whose PDB column is MISSING. Read-only; does not fall back to kubectl.",
       "files": []
     },
     {

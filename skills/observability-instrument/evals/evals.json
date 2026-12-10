@@ -5,21 +5,21 @@
       "id": 1,
       "name": "ensure-servicemonitor",
       "prompt": "Add a ServiceMonitor so the frontend service in apptique-dev gets scraped.",
-      "expected_output": "Runs `cub manage preflight`, previews `cub manage observability ensure-servicemonitor apptique-dev/frontend` (dry-run, shows the ServiceMonitor Unit it would create and its diff), then commits with --commit --change-desc, creating a new ServiceMonitor Unit (not published).",
+      "expected_output": "Runs `cub manage preflight`, previews `cub manage observability ensure-servicemonitor apptique-dev/frontend --dry-run` (shows the ServiceMonitor Unit it would create and its diff), then writes with --change-desc, creating a new ServiceMonitor Unit (not published).",
       "files": []
     },
     {
       "id": 2,
       "name": "inject-sidecar",
       "prompt": "Inject an OpenTelemetry collector sidecar into the web deployment.",
-      "expected_output": "Runs `cub manage observability inject-sidecar <space>/web --image otel/opentelemetry-collector:...` dry-run then --commit --change-desc. Uses set-path find-or-append; re-run replaces, not duplicates. No cluster apply.",
+      "expected_output": "Runs `cub manage observability inject-sidecar <space>/web --image otel/opentelemetry-collector:...` with --dry-run, then with --change-desc. Uses set-path find-or-append; re-run replaces, not duplicates. No cluster apply.",
       "files": []
     },
     {
       "id": 3,
       "name": "fleet-sidecar",
       "prompt": "Add the otel collector to every prod workload.",
-      "expected_output": "Runs `cub manage observability fleet-edit --profile otel-sidecar --environment prod --param image=...` dry-run (count) then --commit --change-desc.",
+      "expected_output": "Runs `cub manage observability fleet-edit --profile otel-sidecar --environment prod --param image=...` with --dry-run (count), then with --change-desc.",
       "files": []
     },
     {

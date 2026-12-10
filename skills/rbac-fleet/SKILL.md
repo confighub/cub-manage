@@ -1,6 +1,6 @@
 ---
 name: rbac-fleet
-description: 'Apply RBAC changes across many ConfigHub Units at once with the cub manage rbac CLI: an rbac-* profile applied in bulk (fleet-edit --profile). Use for "add deletecollection to the developer role in every dev cluster", "remove the wildcard verb from this persona role fleet-wide", "add the oncall group to viewers across prod". Dry-run by default; requires --commit + --change-desc; never bypasses ValidationErrors and never publishes a Release. Not for a single Unit (use rbac-edit), not for inventory/queries (use rbac-audit / rbac-whocan), not for installing policy (use rbac-guardrails), not for propagating a base change to its variants (use promote-release), not for rolling out to clusters (use release-publish).'
+description: 'Apply one RBAC change, as an rbac profile, to many Units at once. Not for one Unit (rbac-edit) or queries (rbac-audit/whocan).'
 phase: act
 allowed-tools: Bash(cub manage rbac --help) Bash(cub manage rbac * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage rbac snapshot *) Bash(cub manage rbac list *) Bash(cub manage profile list *) Bash(cub manage profile install *) Bash(cub manage rbac fleet-edit *)
 ---
@@ -11,7 +11,7 @@ Change RBAC across many Units in one server-side request:
 
 - **fleet-edit --profile** — apply the same `rbac-*` profile (add/remove a verb, a resource, a User or Group, or a ServiceAccount) to every Unit with roles or bindings that the selector matches, e.g. a persona role replicated across clusters.
 
-It is **dry-run by default** and writes nothing until you re-run with `--commit` and a `--change-desc`. It never publishes a Release.
+A write needs `--change-desc`; `--dry-run` previews it and writes nothing. It never publishes a Release.
 
 ## Why this matters
 
@@ -52,7 +52,7 @@ Confirm the selector hits the intended Units first with **rbac-audit** (`cub man
 
 ## The loop
 
-1. **Scope & preview (dry-run).** Run with no `--commit`; cub manage rbac reports the Units that would change and writes nothing:
+1. **Scope & preview.** Run with `--dry-run`; cub manage rbac reports the Units that would change and writes nothing:
    ```bash
    cub manage rbac fleet-edit --profile rbac-add-verb --where "Space.Labels.Environment = 'dev'" \
      --param roleKind=ClusterRole --param role=developer --param rule=0 --param verb=deletecollection
@@ -63,17 +63,17 @@ Confirm the selector hits the intended Units first with **rbac-audit** (`cub man
    ```bash
    cub manage rbac fleet-edit --profile rbac-add-verb --where "Space.Labels.Environment = 'dev'" \
      --param roleKind=ClusterRole --param role=developer --param rule=0 --param verb=deletecollection \
-     --commit --change-desc "dev developers: allow deletecollection (OPS-12)"
+     --change-desc "dev developers: allow deletecollection (OPS-12)"
    ```
 4. **Stop.** The changes created new revisions; they are NOT released (the report ends by saying so). Hand off rollout to **release-publish** (`cub release publish`), which respects ValidationErrors.
 
 ## Flags
 
-- `fleet-edit --profile <slug>` with the profile's parameters as `--param name=value`, the same as `profile apply` (see **rbac-edit**: `roleKind`/`role`/`rule`/`verb`; `bindingKind`/`binding`/`subjectKind`/`subject`; `bindingKind`/`binding`/`namespace`/`serviceAccount`), plus the scope (`--where`, `--component`, label shorthands), `--commit`, `--change-desc`.
+- `fleet-edit --profile <slug>` with the profile's parameters as `--param name=value`, the same as `profile apply` (see **rbac-edit**: `roleKind`/`role`/`rule`/`verb`; `bindingKind`/`binding`/`subjectKind`/`subject`; `bindingKind`/`binding`/`namespace`/`serviceAccount`), plus the scope (`--where`, `--component`, label shorthands), `--dry-run`, `--change-desc`.
 
 ## Tool boundary
 
-- Allowed: `cub manage rbac fleet-edit` (dry-run + commit), read-only inspection (`cub manage rbac snapshot/list`).
+- Allowed: `cub manage rbac fleet-edit` (`--dry-run`, then without it), read-only inspection (`cub manage rbac snapshot/list`).
 - Not allowed: bypassing gates, publishing a Release, deleting Units, raw `kubectl`.
 
 ## Stop conditions
@@ -85,7 +85,7 @@ Confirm the selector hits the intended Units first with **rbac-audit** (`cub man
 
 ## Safety
 
-Fleet operations are high blast-radius. Be especially careful with edits touching `cluster-admin`, wildcards, or privilege-escalation verbs across many clusters, and always confirm the dry-run Unit list before `--commit`.
+Fleet operations are high blast-radius. Be especially careful with edits touching `cluster-admin`, wildcards, or privilege-escalation verbs across many clusters, and always confirm the previewed Unit list before writing.
 
 ## References
 

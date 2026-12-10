@@ -241,8 +241,8 @@ the next apply of the workload undoes. --min-cpu, --min-memory, --max-cpu and
 --controlled-resources limits it to cpu or memory.
 
 Recommendations need the VPA recommender on the cluster, and reach ConfigHub when
-k8sbot observes the VPA's status.recommendation. Dry-run unless --commit
---change-desc.`,
+k8sbot observes the VPA's status.recommendation. Writes with --change-desc;
+--dry-run previews.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := validMode(mode); err != nil {
@@ -362,7 +362,8 @@ It scales between --min (default 2) and --max replicas on cpu at --cpu percent
 average Utilization (default 70), on memory at --memory, or both. Utilization is
 a percentage of the containers' requests, so they must set them. A workload that
 sets replicas has its scale reset by each apply: remove spec.replicas from it.
-To edit the HPA afterwards use 'set-hpa'. Dry-run unless --commit --change-desc.`,
+To edit the HPA afterwards use 'set-hpa'. Writes with --change-desc;
+--dry-run previews.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := scale.validate(cmd); err != nil {
@@ -414,7 +415,7 @@ It scales between --min (default 1) and --max replicas with a cpu trigger at
 --cpu percent average Utilization (default 70), a memory trigger at --memory, or
 both. Add event triggers (queues, schedules, metrics) to the Unit afterwards;
 to turn an existing HPA into a ScaledObject use 'convert-keda'. KEDA must be on
-the cluster. Dry-run unless --commit --change-desc.`,
+the cluster. Writes with --change-desc; --dry-run previews.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := scale.validate(cmd); err != nil {

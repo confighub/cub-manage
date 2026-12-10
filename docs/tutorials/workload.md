@@ -7,8 +7,8 @@ output below is real.
 
 `cub manage workload` **reads and writes ConfigHub Units** — it never touches a cluster.
 Its writes create new Unit revisions; rolling those out is a separate, deliberate
-`cub release publish <space>`. Read commands default to JSON; add `-o table` for the human view
-used here.
+`cub release publish <space>`. Commands print tables, as shown here; add `-o json` for output a
+program parses.
 
 ## Prerequisites
 
@@ -37,7 +37,7 @@ Space has no release Target group under a single `None` cluster, and canonical
 base/policy Spaces are excluded.
 
 ```console
-$ cub manage workload snapshot -o table
+$ cub manage workload snapshot
 CLUSTER                                 WORKLOADS  PDBS  UNITS  GATED  UNAPPLIED
 cluster-worker-kubernetes-yaml-cluster  1          0     6      0      1
 dev-cluster                             19         0     33     0      20
@@ -56,7 +56,7 @@ with the worst as the overall. In table mode, warn+fail workloads list their exa
 issues underneath.
 
 ```console
-$ cub manage workload readiness -o table --cluster dev-cluster --namespace appvote
+$ cub manage workload readiness --cluster dev-cluster --namespace appvote
 CLUSTER      NAMESPACE  KIND        NAME    SECURITY  RESOURCES  PROBES  HYGIENE  AVAILABILITY  OVERALL
 dev-cluster  appvote    Deployment  db      fail      pass       fail    warn     pass          fail
 dev-cluster  appvote    Deployment  redis   fail      pass       fail    warn     pass          fail
@@ -88,7 +88,7 @@ to fix first" view. A failing security / resources / availability check is `high
 a failing probe is `medium`; warnings are one step down; hygiene is `low`.
 
 ```console
-$ cub manage workload findings -o table --cluster dev-cluster --namespace appvote --severity high
+$ cub manage workload findings --cluster dev-cluster --namespace appvote --severity high
 SEVERITY  ANALYZER                      CLUSTER      NAMESPACE  KIND        NAME    MESSAGE
 High      missing-run-as-non-root       dev-cluster  appvote    Deployment  db      container "postgres" does not set runAsNonRoot: true
 High      privilege-escalation-allowed  dev-cluster  appvote    Deployment  db      container "postgres" allowPrivilegeEscalation is not false
@@ -114,7 +114,7 @@ join — the PDB and the workload are separate Units), does that PDB block all
 evictions, and is pod anti-affinity / topology spread present?
 
 ```console
-$ cub manage workload availability -o table --cluster nsmgr-proto-apptique
+$ cub manage workload availability --cluster nsmgr-proto-apptique
 CLUSTER               NAMESPACE  KIND        NAME  REPLICAS  PDB      BLOCKS-EVICT  SPREAD
 nsmgr-proto-apptique  apptique   Deployment  web   2         web-pdb  no            yes
 
@@ -127,27 +127,28 @@ and couldn't tell whether a matching PDB exists elsewhere.
 
 ## 6. Fix one workload
 
-Every write command is **dry-run by default**. Run it, read the plan, then re-run
-with `--commit --change-desc` to write the revision.
+Every write command requires `--change-desc`, and writes nothing without it. Preview it
+with `--dry-run`, read the plan, then run it again without `--dry-run`, with
+`--change-desc`, to write the revision.
 
 Preview hardening the `vote` deployment (security-context + automount defaults):
 
 ```console
-$ cub manage workload harden appvote-dev/vote -o table
+$ cub manage workload harden appvote-dev/vote --dry-run
 UNIT  MUTATED  ERROR
 vote  yes      -
 
-harden: 1 of 1 Unit(s) would change (dry-run — pass --commit --change-desc to write)
+harden: 1 of 1 Unit(s) would change (dry run: run it without --dry-run, with --change-desc, to write it)
 ```
 
-Commit it. The change description should carry a summary and the verbatim user
+Write it. The change description should carry a summary and the verbatim user
 request:
 
 ```console
-$ cub manage workload harden appvote-dev/vote --commit \
+$ cub manage workload harden appvote-dev/vote \
     --change-desc "Apply security-context + automount defaults to vote
 
-Tutorial walkthrough." -o table
+Tutorial walkthrough."
 UNIT  MUTATED  ERROR
 vote  yes      -
 
@@ -158,7 +159,7 @@ Verify — `vote`'s **security** dimension is now `pass`, while its unhardened
 siblings still fail:
 
 ```console
-$ cub manage workload readiness -o table --cluster dev-cluster --namespace appvote
+$ cub manage workload readiness --cluster dev-cluster --namespace appvote
 CLUSTER      NAMESPACE  KIND        NAME    SECURITY  RESOURCES  PROBES  HYGIENE  AVAILABILITY  OVERALL
 dev-cluster  appvote    Deployment  db      fail      pass       fail    warn     pass          fail
 dev-cluster  appvote    Deployment  redis   fail      pass       fail    warn     pass          fail
@@ -168,13 +169,13 @@ dev-cluster  appvote    Deployment  worker  fail      pass       fail    warn   
 ```
 
 `vote` is still `fail` overall because it has no probes — keep going with the other
-per-workload fixes, each dry-run then commit:
+per-workload fixes, each previewed with `--dry-run`, then written with `--change-desc`:
 
 ```console
-$ cub manage workload set-resources appvote-dev/vote --tier medium      # cpu/memory requests + limits
-$ cub manage workload set-probes    appvote-dev/vote                    # liveness/readiness/startup
-$ cub manage workload ensure-pdb    appvote-dev/vote                    # make a matching PDB Unit
-$ cub manage scheduling set-topology-spread appvote-dev/vote            # spread replicas across zones
+$ cub manage workload set-resources appvote-dev/vote --tier medium --dry-run  # cpu/memory requests + limits
+$ cub manage workload set-probes    appvote-dev/vote --dry-run                # liveness/readiness/startup
+$ cub manage workload ensure-pdb    appvote-dev/vote --dry-run                # make a matching PDB Unit
+$ cub manage scheduling set-topology-spread appvote-dev/vote --dry-run        # spread replicas across zones
 ```
 
 Spread belongs to `cub manage scheduling`, which also reports the default spread
@@ -185,11 +186,11 @@ each cluster gives a workload with none of its own; see the
 (it creates `<workload>-pdb`, or brings an existing one up to date):
 
 ```console
-$ cub manage workload ensure-pdb nsmgr-proto-apptique/web -o table
+$ cub manage workload ensure-pdb nsmgr-proto-apptique/web --dry-run
 UNIT     MUTATED  ERROR
 web-pdb  yes      -
 
-ensure-pdb: 1 of 1 Unit(s) would change (dry-run — pass --commit --change-desc to write)
+ensure-pdb: 1 of 1 Unit(s) would change (dry run: run it without --dry-run, with --change-desc, to write it)
 
 Changes to unit nsmgr-proto-apptique/web-pdb from ensure-pdb:
 Resource: policy/v1/PodDisruptionBudget apptique/web-pdb  (added)
@@ -223,7 +224,7 @@ Profile common/resources-small ready
 ...
 Profile common/termination-message-policy ready
 
-$ cub manage profile list -o table
+$ cub manage profile list
 PROFILE                     FUNCTION                                     PARAMS     DESCRIPTION
 anti-affinity-soft          set-yq                                       -          set-yq: preferred pod anti-affinity across nodes (selector from pod-template labels)
 harden-restricted           set-pod-container-security-context-defaults  -          set-pod-container-security-context-defaults (runAsNonRoot, seccomp, drop ALL, readOnlyRootFilesystem)
@@ -234,21 +235,21 @@ resources-small             set-container-resources                      contain
 termination-message-policy  set-yq                                       -          set-yq: terminationMessagePolicy: FallbackToLogsOnError on all containers
 ```
 
-Harden every workload in `dev` in one operation — dry-run first to see the blast
-radius (here, `vote` is already hardened, so it's 17 of 19, not 19):
+Harden every workload in `dev` in one operation — preview with `--dry-run` first to
+see the blast radius (here, `vote` is already hardened, so it's 17 of 19, not 19):
 
 ```console
-$ cub manage workload fleet-edit --profile harden-restricted --environment dev -o table
+$ cub manage workload fleet-edit --profile harden-restricted --environment dev --dry-run
 ...
-fleet-edit harden-restricted: 17 of 19 Unit(s) would change (dry-run — pass --commit --change-desc to write)
+fleet-edit harden-restricted: 17 of 19 Unit(s) would change (dry run: run it without --dry-run, with --change-desc, to write it)
 ```
 
-Commit with `--commit --change-desc "…"`. A profile that takes a parameter (the
-resource tiers take `container`) is supplied with `--param`:
+Write it by running it again without `--dry-run`, with `--change-desc "…"`. A profile
+that takes a parameter (the resource tiers take `container`) is supplied with `--param`:
 
 ```console
 $ cub manage workload fleet-edit --profile resources-medium --environment dev --param container='*' \
-    --commit --change-desc "Set medium resource tier across dev"
+    --change-desc "Set medium resource tier across dev"
 ```
 
 ## 8. Enforce with guardrails
@@ -261,29 +262,31 @@ Trigger that warns on an image with no image tag or the `latest` image tag, two
 `vet-pod-security-standard` Triggers holding pods to the baseline and restricted
 Pod Security Standards check by check, plus a Trigger for PDB coverage that
 reads the PodDisruptionBudgets on each workload's cluster — labeled `Pack: workload`,
-and adds the `workload` group to each in-scope Space's `WhereTrigger`. It's
-dry-run by default and **conservative**: it skips Spaces that already select
+and adds the `workload` group to each in-scope Space's `WhereTrigger`. `--dry-run`
+previews it. It's **conservative**: it skips Spaces that already select
 Triggers their own way rather than clobbering them.
 
 ```console
-$ cub manage workload guardrails install -o table
+$ cub manage workload guardrails install --dry-run
 Plan (dry-run) — guardrail group "workload" in policy Space "common"
   triggers: workload-pod-security-baseline, workload-pod-security-restricted, workload-has-limits, workload-runs-nonroot, workload-readonly-root-filesystem, workload-termination-message-policy, workload-explicit-image-tag, workload-database-statefulset, workload-pdb-coverage
   to wire: none
   already wired (1): platform-dev
 ```
 
-Apply with `--commit`. The rules fire as Units change. The PDB-coverage rule
-reads the PodDisruptionBudgets of the Units released to the same Target, so adding
+Apply it by running it again without `--dry-run`. The pack has rules for Targets,
+so it installs only with `--where-target`, which names the Targets to wire
+(`--where-target ''` wires none). The rules fire as Units change. The PDB-coverage
+rule reads the PodDisruptionBudgets of the Units released to the same Target, so adding
 a budget re-runs it on the workloads that read it:
 
 ```console
-$ cub manage workload guardrails install --commit
-$ cub manage guardrails status -o table       # Units now carrying ValidationWarnings
+$ cub manage workload guardrails install --where-target "Space.Slug = 'prod-cluster'"
+$ cub manage guardrails status    # Units now carrying ValidationWarnings
 ```
 
 Triggers install advisory (`Warn=true`); promote one to blocking later with
-`cub manage guardrails update <slug> --enforce --commit`.
+`cub manage guardrails update <slug> --enforce`.
 
 ## Reference
 
@@ -299,8 +302,8 @@ Triggers install advisory (`Warn=true`); promote one to blocking later with
 
 ### Discipline
 
-- **Reads** default to JSON; add `-o table`.
-- **Writes** are dry-run until `--commit`, which requires `--change-desc`.
+- **Output** is a table; add `-o json` for a program to parse.
+- **Writes** require `--change-desc`; `--dry-run` previews them.
 - Nothing is published — writes create Unit revisions; roll out with
   `cub release publish <space>` (which your ArgoCD/Flux pipeline consumes) separately.
 - Guardrail ValidationErrors are never bypassed — fix the data (or the rule).

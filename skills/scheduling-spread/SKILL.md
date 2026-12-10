@@ -1,13 +1,13 @@
 ---
 name: scheduling-spread
-description: 'Set how Kubernetes workload replicas spread across zones and nodes as config-as-data with the cub manage scheduling CLI — topology spread constraints and pod anti-affinity against the workload''s own Pods, one workload or across a whole selector via reusable spread profiles (topology-spread-soft, anti-affinity-soft). Reads each cluster''s default spread constraints first, since a workload with none of its own gets them. Use for "spread this deployment across zones", "spread the replicas across nodes so a node loss doesn''t take them all", "add pod anti-affinity", "remove the hard anti-affinity", "spread every prod workload across zones", "apply the topology-spread-soft profile". Dry-run by default; requires --commit --change-desc. Not for nodeSelector / tolerations / node affinity (use scheduling-place), read-only checks (use scheduling-audit / scheduling-findings), PodDisruptionBudgets (use workload-harden), or enforcement Triggers (use scheduling-guardrails).'
+description: 'Spread a workload''s replicas across zones or nodes with topology spread constraints or pod anti-affinity, one workload or many. Not for placement (scheduling-place) or PodDisruptionBudgets (workload-harden).'
 phase: act
 allowed-tools: Bash(cub manage scheduling --help) Bash(cub manage scheduling * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage scheduling spread) Bash(cub manage scheduling spread *) Bash(cub manage scheduling findings *) Bash(cub manage scheduling set-topology-spread *) Bash(cub manage scheduling set-pod-anti-affinity *) Bash(cub manage profile) Bash(cub manage profile *) Bash(cub manage scheduling fleet-edit *)
 ---
 
 # scheduling-spread
 
-Set how a workload's replicas spread across zones and nodes — as data, dry-run by default. One workload, or across a `--where` selector via a spread profile.
+Set how a workload's replicas spread across zones and nodes — as data; `--dry-run` previews. One workload, or across a `--where` selector via a spread profile.
 
 - **`spread`** (read first) — per cluster, the default topology spread constraints its scheduler gives a Pod with none of its own; per workload, the constraints that apply and their source (`explicit` | `cluster-default` | `none`), and its pod anti-affinity terms. `--issues-only` shows the workloads with no constraints of their own.
 - **`set-topology-spread <space>/<unit>`** — set the constraint for one topology key, replacing any on that key and keeping the others. Defaults: `--topology-key topology.kubernetes.io/zone`, `--max-skew 1`, `--when-unsatisfiable ScheduleAnyway`, `--match-label-keys pod-template-hash`. `--remove` takes the constraint on `--topology-key` away.
@@ -21,7 +21,7 @@ Both constraint kinds select the workload's own Pods (its pod-template labels), 
 
 A Deployment, ReplicaSet or StatefulSet with no spread constraints of its own gets its cluster's defaults. A cluster's defaults are its kube-scheduler configuration, which cannot be read from the cluster: `spread` takes them from the Target's `Scheduling.DefaultTopologySpread` fact when an operator recorded one, and otherwise assumes Kubernetes' built-in defaults (hostname maxSkew 3, zone maxSkew 5, both ScheduleAnyway), which is what EKS, GKE and AKS run (`defaultSource`: `target-fact` | `managed-distribution` | `assumed`). Those defaults are soft and loose — a zone may hold five more replicas than another — so a workload that must survive a zone loss needs a constraint of its own. On a managed cluster, whose scheduler configuration cannot be changed, `topology-spread-soft` applied with `fleet-edit` is the explicit, fleet-wide substitute for a cluster-level default.
 
-`cub manage scheduling` edits the source of record with `set-yq` under the hood; everything is **dry-run by default** and requires `--commit --change-desc`, and never bypasses ValidationErrors.
+`cub manage scheduling` edits the source of record with `set-yq` under the hood; a write needs `--change-desc`, and `--dry-run` previews it, and never bypasses ValidationErrors.
 
 ## When to use
 
@@ -48,7 +48,7 @@ A Deployment, ReplicaSet or StatefulSet with no spread constraints of its own ge
 
 ## The loop
 
-1. **See what applies now**: `cub manage scheduling spread -o table` (cluster defaults and each workload's source), `--issues-only` for the workloads with no constraints of their own; `cub manage scheduling findings` for constraints that cannot work as written.
+1. **See what applies now**: `cub manage scheduling spread` (cluster defaults and each workload's source), `--issues-only` for the workloads with no constraints of their own; `cub manage scheduling findings` for constraints that cannot work as written.
 2. **Preview** (dry-run — the default):
    ```bash
    cub manage scheduling set-topology-spread web-prod/web                                  # zones, soft
@@ -57,7 +57,7 @@ A Deployment, ReplicaSet or StatefulSet with no spread constraints of its own ge
    cub manage scheduling fleet-edit --profile topology-spread-soft --environment prod
    ```
    Each reports whether the Unit *would* change and the diff. Read the diff before committing, and show it to the user — it is what they are agreeing to.
-3. **Commit** with `--commit --change-desc` (summary + verbatim user prompt).
+3. **Write** by running it again with `--change-desc` in place of `--dry-run` (summary + verbatim user prompt).
 4. **Verify**: `cub manage scheduling spread --cluster <c> --namespace <ns>` shows the workload's source as `explicit`, with the constraint you set; `findings` clears.
 5. **Roll out** is a separate step — hand off to `release-publish`.
 
@@ -77,7 +77,7 @@ A Deployment, ReplicaSet or StatefulSet with no spread constraints of its own ge
 
 ## Tool boundary
 
-Allowed: `set-topology-spread`, `set-pod-anti-affinity`, `cub manage profile`, `fleet-edit` (dry-run by default; `--commit` passes `--change-desc`), and the read commands `spread` / `findings`. Not allowed: bypassing gates, `kubectl` mutations, publishing a Release.
+Allowed: `set-topology-spread`, `set-pod-anti-affinity`, `cub manage profile`, `fleet-edit` (`--dry-run` previews; a write needs `--change-desc`), and the read commands `spread` / `findings`. Not allowed: bypassing gates, `kubectl` mutations, publishing a Release.
 
 ## References
 

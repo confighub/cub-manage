@@ -5,14 +5,14 @@
       "id": 1,
       "name": "coverage-gaps",
       "prompt": "Which namespaces in our fleet have no default-deny NetworkPolicy?",
-      "expected_output": "Runs `cub manage preflight` then `cub manage netpol coverage` (JSON or -o table) and reports the namespaces where DD-INGRESS is no (have workloads but no default-deny ingress). Does not mutate, does not fall back to kubectl.",
+      "expected_output": "Runs `cub manage preflight` then `cub manage netpol coverage` (a table, or -o json) and reports the namespaces where DD-INGRESS is no (have workloads but no default-deny ingress). Does not mutate, does not fall back to kubectl.",
       "files": []
     },
     {
       "id": 2,
       "name": "fleet-inventory",
       "prompt": "Give me a per-cluster count of NetworkPolicies and workloads.",
-      "expected_output": "Runs `cub manage netpol snapshot` (optionally -o table or jq on the JSON) and reports per-cluster networkPolicies / workloads counts plus totals.",
+      "expected_output": "Runs `cub manage netpol snapshot` (optionally -o json, or -o jq=...) and reports per-cluster networkPolicies / workloads counts plus totals.",
       "files": []
     },
     {

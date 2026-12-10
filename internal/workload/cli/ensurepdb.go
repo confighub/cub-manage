@@ -37,7 +37,7 @@ date, so running it again changes nothing.
 Set the policy with --min-available or --max-unavailable (default:
 maxUnavailable 1, i.e. at most one pod down during a voluntary disruption).
 Refuses to guess when the workload has no pod-template labels (an empty selector
-would cover the whole namespace). Dry-run unless --commit --change-desc.`,
+would cover the whole namespace). Writes with --change-desc; --dry-run previews.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if minAvailable != "" && maxUnavailable != "" {

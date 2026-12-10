@@ -190,7 +190,7 @@ policy Space and enforced in each Space that opts into the group:
 
 Triggers are created with Warn=true (advisory ValidationWarnings, never blocking).
 Promote one to blocking once its warnings are worked down with:
-  cub manage guardrails update <rule> --enforce --commit
+  cub manage guardrails update <rule> --enforce
 
 The last four read the NetworkPolicies, workloads and Namespaces on the
 cluster: those of the Units released to the same Target as the Space, which each

@@ -1,6 +1,6 @@
 ---
 name: netpol-findings
-description: 'Run NetworkPolicy hygiene and anti-pattern checks across a ConfigHub fleet with the cub manage netpol CLI. Use for "audit our NetworkPolicy hygiene", "any namespaces missing a default-deny?", "any workloads uncovered on ingress?", "any allow-all policies?", "any egress to the cloud metadata IP?", "any ingress/egress asymmetry?". Reports findings (missing-default-deny-ingress, uncovered-ingress, allow-all, metadata-egress, ingress-egress-asymmetry) with severity. Not for plain inventory/coverage (use netpol-audit) or connectivity (use netpol-connectivity); read-only — fixing is netpol-fix.'
+description: 'NetworkPolicy problems in ConfigHub: missing default-deny, uncovered workloads, allow-all policies, egress to the cloud metadata IP. Not for the inventory (netpol-audit) or fixes (netpol-fix).'
 phase: verify
 allowed-tools: Bash(cub manage netpol --help) Bash(cub manage netpol * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage netpol findings) Bash(cub manage netpol findings *)
 ---
@@ -45,13 +45,13 @@ These are set-aware checks a per-resource validator can't make: whether a namesp
 ## The toolkit
 
 ```bash
-cub manage netpol findings -o table
+cub manage netpol findings
 cub manage netpol findings --severity high
 cub manage netpol findings --analyzer uncovered-ingress
 cub manage netpol findings --cluster prod-cluster
 ```
 
-JSON is the default; the `totals` block gives the total and counts `bySeverity` and `byAnalyzer`. Narrow the report (client-side) with `--severity`, `--analyzer`, `--cluster`, `--namespace`; an unknown `--analyzer` is an error, not an empty report.
+With `-o json`, the `totals` block gives the total and counts `bySeverity` and `byAnalyzer`. Narrow the report (client-side) with `--severity`, `--analyzer`, `--cluster`, `--namespace`; an unknown `--analyzer` is an error, not an empty report.
 
 ## Acting on findings
 

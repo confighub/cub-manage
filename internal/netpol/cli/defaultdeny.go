@@ -53,7 +53,7 @@ adds the egress half beside it. Otherwise the Unit default-deny-<namespace> is
 created, or brought up to date if it exists, so re-running changes nothing.`,
 		Example: `  cub manage netpol default-deny payments
   cub manage netpol default-deny --environment prod
-  cub manage netpol default-deny --cluster prod-east --commit --change-desc "close ingress gaps"`,
+  cub manage netpol default-deny --cluster prod-east --change-desc "close ingress gaps"`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			summary := "create default-deny NetworkPolicies for the namespaces that lack one"

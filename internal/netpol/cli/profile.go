@@ -65,7 +65,7 @@ var Library = profiles.Library{
 	FleetEdit: profiles.FleetEdit{
 		WhereData: "kind = 'NetworkPolicy'",
 		Scope:     "NetworkPolicy Units",
-		Example:   `fleet-edit --profile netpol-except-metadata --environment prod --commit --change-desc "…"`,
+		Example:   `fleet-edit --profile netpol-except-metadata --environment prod --change-desc "…"`,
 	},
 	Profiles: []profiles.Spec{
 		{

@@ -106,7 +106,7 @@ that produced none, with why. A client no resource names -- one reaching a pod
 by its IP, or pods made outside ConfigHub -- loses access, so read the list of
 losses before committing.
 
-This is a dry run unless you pass --commit --change-desc "…".`,
+It writes with --change-desc "…"; --dry-run previews it.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ch, err := commit.Change("admit to each workload the traffic its routes send it")

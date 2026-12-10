@@ -1,6 +1,6 @@
 ---
 name: observability-guardrails
-description: 'Install and operate the observability enforcement pack with the cub manage observability CLI — an common Space with a Warn=true vet-cel Trigger that flags metrics-exposing Services no ServiceMonitor on their cluster selects. guardrails install (dry-run by default), status (Units with ValidationWarnings/Gates). Use for "enforce that metrics services are scraped", "warn on services with no ServiceMonitor", "which services are flagged?". Not for read-only findings (use observability-findings) or fixing coverage (use observability-instrument).'
+description: 'Install and check the guardrail rule that warns on metrics Services no ServiceMonitor scrapes. Not for one-off findings (observability-findings) or fixes (observability-instrument).'
 phase: act
 allowed-tools: Bash(cub manage observability --help) Bash(cub manage observability * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage observability guardrails) Bash(cub manage observability guardrails *) Bash(cub manage guardrails status *) Bash(cub manage guardrails exception list *)
 ---
@@ -9,7 +9,7 @@ allowed-tools: Bash(cub manage observability --help) Bash(cub manage observabili
 
 Turn the ServiceMonitor-coverage gap into **enforcement** — an advisory ValidationWarning (promotable to a blocking ValidationError) that fires in the normal apply pipeline.
 
-- **`guardrails install`** — creates the `common` Space, `Warn=true` `vet-cel` Triggers (`observability-servicemonitor-coverage`, and `servicemonitor-selects`, which warns on a ServiceMonitor selecting no Service on its cluster), labeled `Pack: observability`, then adds the `observability` group to each in-scope Space's `WhereTrigger`. **Dry-run by default**; re-run with `--commit`.
+- **`guardrails install`** — creates the `common` Space, `Warn=true` `vet-cel` Triggers (`observability-servicemonitor-coverage`, and `servicemonitor-selects`, which warns on a ServiceMonitor selecting no Service on its cluster), labeled `Pack: observability`, then adds the `observability` group to each in-scope Space's `WhereTrigger`. `--dry-run` previews it.
 - **`cub manage guardrails status`** — lists Units carrying observability ValidationWarnings or ValidationErrors.
 
 ## Why this matters
@@ -18,7 +18,7 @@ ServiceMonitor coverage is a **cross-Unit** property: the ServiceMonitor and the
 
 ## When to use
 
-- "Enforce that metrics Services are scraped." → `guardrails install` (preview), then `--commit`, and the `prometheus` intent on each Service Prometheus is to scrape, which opts it into the coverage rule.
+- "Enforce that metrics Services are scraped." → `guardrails install --dry-run`, then without `--dry-run`, and the `prometheus` intent on each Service Prometheus is to scrape, which opts it into the coverage rule.
 - "Warn on Services with no ServiceMonitor." → the `install`ed Trigger.
 - "Which Services are flagged?" → `cub manage guardrails status`.
 
@@ -35,9 +35,9 @@ ServiceMonitor coverage is a **cross-Unit** property: the ServiceMonitor and the
 
 ## The loop
 
-1. **Preview** (dry-run — the default): `cub manage observability guardrails install -o table`.
-2. **Install** with `--commit`. The Trigger is `Warn=true` (advisory); promote to blocking with `cub manage guardrails update observability-servicemonitor-coverage --enforce --commit`.
-3. **Check**: `cub manage guardrails status -o table`.
+1. **Preview** with `--dry-run`: `cub manage observability guardrails install --dry-run`.
+2. **Install** by running it without `--dry-run`. The Trigger is `Warn=true` (advisory); promote to blocking with `cub manage guardrails update observability-servicemonitor-coverage --enforce`.
+3. **Check**: `cub manage guardrails status`.
 4. **Fix** flagged Services via **observability-instrument**, then re-check.
 
 ## Exceptions
@@ -57,11 +57,11 @@ That rule's Trigger skips the resources carrying it; the other rules still check
 ## Stop conditions
 
 - A Space is skipped (its own Triggers, a custom WhereTrigger, or a TriggerFilterID) — report it; wiring it means adding the `observability` group to that Space's existing selection, not overwriting it.
-- The user wants a blocking gate now — install advisory first, verify, then `cub manage guardrails update <rule> --enforce --commit`.
+- The user wants a blocking gate now — install advisory first, verify, then `cub manage guardrails update <rule> --enforce`.
 
 ## Tool boundary
 
-Allowed: `guardrails install` (dry-run unless `--commit`), `status`. Not allowed: bypassing gates, `kubectl` mutations, publishing a Release. Fixing coverage is **observability-instrument**.
+Allowed: `guardrails install` (`--dry-run` previews), `status`. Not allowed: bypassing gates, `kubectl` mutations, publishing a Release. Fixing coverage is **observability-instrument**.
 
 ## References
 
