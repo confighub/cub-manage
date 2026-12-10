@@ -1,6 +1,6 @@
 ---
 name: workload-guardrails
-description: 'Install and operate the workload-readiness enforcement pack with the cub manage workload CLI — a common Space of Warn=true vet-cel Triggers (containers set a memory limit, run as non-root, have a read-only root filesystem, set terminationMessagePolicy, run database images in a StatefulSet), a vet-images Trigger (no untagged or latest images), plus a Trigger for PodDisruptionBudget coverage that reads the budgets on the cluster, added to in-scope Spaces as the workload guardrail group. guardrails install (dry-run by default), status (Units with ValidationWarnings/Gates). Use for "enforce workload readiness", "block workloads with no memory limit", "require a read-only root filesystem", "warn on latest images", "flag databases run as Deployments", "warn on workloads with no PDB", "which workloads are flagged?". Not for read-only scoring (use workload-audit / workload-findings) or fixing workloads (use workload-harden / workload-fleet).'
+description: 'Install and check the workload guardrail rules (memory limits, non-root, read-only root filesystem, image tags, PDB coverage). Not for scoring (workload-audit/findings) or fixes (workload-harden).'
 phase: act
 allowed-tools: Bash(cub manage workload --help) Bash(cub manage workload * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage workload guardrails) Bash(cub manage workload guardrails *) Bash(cub manage guardrails status *) Bash(cub manage guardrails exception list *)
 ---
@@ -9,7 +9,7 @@ allowed-tools: Bash(cub manage workload --help) Bash(cub manage workload * --hel
 
 Turn workload-readiness policy into **enforcement** — advisory ValidationWarnings (promotable to blocking ValidationErrors) that fire in the normal apply pipeline. Two subcommands:
 
-- **`guardrails install`** — creates the `common` Space, seven `Warn=true` Triggers, labeled `Pack: workload`, then adds the `workload` group to each in-scope Space's `WhereTrigger`. **Dry-run by default**; re-run with `--commit`.
+- **`guardrails install`** — creates the `common` Space, seven `Warn=true` Triggers, labeled `Pack: workload`, then adds the `workload` group to each in-scope Space's `WhereTrigger`. `--dry-run` previews it.
 - **`cub manage guardrails status`** — lists Units carrying workload-readiness ValidationWarnings or ValidationErrors.
 
 ## Why this matters
@@ -18,7 +18,7 @@ The manager can't set ValidationWarnings directly — only a failed Trigger can.
 
 ## When to use
 
-- "Enforce workload readiness across the fleet." → `guardrails install` (preview), then `--commit`.
+- "Enforce workload readiness across the fleet." → `guardrails install --dry-run`, then without `--dry-run`.
 - "Block / warn on workloads with no memory limit or running as root." → the `install`ed vet-cel Triggers.
 - "Require a read-only root filesystem." → the `install`ed `workload-readonly-root-filesystem` Trigger; a container that must write to its root filesystem gets an emptyDir where it writes, or an exception.
 - "Warn on images with no image tag or the `latest` image tag." → the `install`ed vet-images Trigger.
@@ -41,15 +41,15 @@ The manager can't set ValidationWarnings directly — only a failed Trigger can.
 
 1. **Preview** the pack and wiring (dry-run — the default):
    ```bash
-   cub manage workload guardrails install -o table
+   cub manage workload guardrails install --dry-run
    ```
    It prints the Triggers, which Spaces it would wire, which are already wired, and which it skips (with the reason).
-2. **Install** with `--commit`:
+2. **Install** by running it without `--dry-run`:
    ```bash
-   cub manage workload guardrails install --commit
+   cub manage workload guardrails install
    ```
-   Triggers are `Warn=true` (advisory). Promote one to blocking later with `cub manage guardrails update <slug> --enforce --commit`.
-3. **Check** what's flagged: `cub manage guardrails status -o table`.
+   Triggers are `Warn=true` (advisory). Promote one to blocking later with `cub manage guardrails update <slug> --enforce`.
+3. **Check** what's flagged: `cub manage guardrails status`.
 4. **Fix** flagged workloads via **workload-harden** / **workload-fleet**, then re-check.
 
 ## Exceptions
@@ -69,11 +69,11 @@ A resource can instead declare what it is for, with an intent that several rules
 ## Stop conditions
 
 - A Space is skipped (its own Triggers, a custom WhereTrigger, or a TriggerFilterID) — report it; wiring it means adding the `workload` group to that Space's existing selection (a `triggers-and-applygates` task), not overwriting it.
-- The user wants a blocking gate now — install advisory first, verify, then `cub manage guardrails update <rule> --enforce --commit` for the specific rule.
+- The user wants a blocking gate now — install advisory first, verify, then `cub manage guardrails update <rule> --enforce` for the specific rule.
 
 ## Tool boundary
 
-Allowed: `guardrails install` (dry-run unless `--commit`), `status`. Not allowed: bypassing gates, `kubectl` mutations, publishing a Release. Fixing flagged workloads is **workload-harden** / **workload-fleet**.
+Allowed: `guardrails install` (`--dry-run` previews), `status`. Not allowed: bypassing gates, `kubectl` mutations, publishing a Release. Fixing flagged workloads is **workload-harden** / **workload-fleet**.
 
 ## References
 

@@ -29,8 +29,8 @@ const (
 
 // DomainHelpFooter ends every domain's long help: the conventions each of its
 // commands follows.
-const DomainHelpFooter = `Read commands print JSON unless -o says otherwise (-o table for people). Write
-commands are dry runs unless --commit is given with --change-desc; they edit or
+const DomainHelpFooter = `Commands print tables; -o json is for a program to parse. Write commands write
+with --change-desc, which they require, and --dry-run previews them; they edit or
 create Units and never apply them to a cluster, and never bypass a gate.`
 
 // invokedAsPlugin reports whether cub launched the binary as a plugin. cub sets
@@ -60,7 +60,7 @@ func InvocationName(domain string) string { return RootName() + " " + domain }
 func AddGroups(cmd *cobra.Command) {
 	cmd.AddGroup(
 		&cobra.Group{ID: GroupRead, Title: "Read commands:"},
-		&cobra.Group{ID: GroupWrite, Title: "Write commands (dry run unless --commit):"},
+		&cobra.Group{ID: GroupWrite, Title: "Write commands (--dry-run previews):"},
 	)
 }
 
@@ -98,7 +98,7 @@ func AddFilterFlags(cmd *cobra.Command, f *FilterFlags) {
 // AddClusterFlag binds --cluster, the display filter on a cluster's name in the
 // fleet snapshot.
 func AddClusterFlag(cmd *cobra.Command, dest *string) {
-	cmd.Flags().StringVar(dest, "cluster", "", "only this cluster: a Target slug, <space>/<slug> where Targets in several Spaces share the slug, or None for Units whose Space has no release Target")
+	cmd.Flags().StringVar(dest, "cluster", "", "only this cluster: a Target slug, <space>/<slug> where Targets in several Spaces share the slug, the Space holding its Target, or None for Units whose Space has no release Target")
 }
 
 // AddNamespaceFlag binds --namespace, the display filter on a namespace.

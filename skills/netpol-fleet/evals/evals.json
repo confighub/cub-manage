@@ -5,7 +5,7 @@
       "id": 1,
       "name": "bulk-default-deny-dry-run",
       "prompt": "Add a default-deny to every namespace in our fleet that doesn't have one.",
-      "expected_output": "Runs preflight, then `cub manage netpol default-deny` with no namespace (dry-run) to list the Units it would create for the uncovered namespaces, confirms the scope, and only then re-runs with --commit --change-desc. Notes Units are created but not released; idempotent on covered namespaces.",
+      "expected_output": "Runs preflight, then `cub manage netpol default-deny --dry-run` with no namespace to list the Units it would create for the uncovered namespaces, confirms the scope, and only then runs it again without --dry-run, with --change-desc. Notes Units are created but not released; idempotent on covered namespaces.",
       "files": []
     },
     {

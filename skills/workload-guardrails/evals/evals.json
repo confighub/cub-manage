@@ -5,14 +5,14 @@
       "id": 1,
       "name": "install-pack-dry-run-then-commit",
       "prompt": "Enforce that our workloads set memory limits and run as non-root.",
-      "expected_output": "Runs `cub manage preflight`, previews `cub manage workload guardrails install` (dry-run: shows Triggers, spaces to wire, skips), then on confirmation `guardrails install --commit`. Triggers are Warn=true (advisory), not blocking by default.",
+      "expected_output": "Runs `cub manage preflight`, previews `cub manage workload guardrails install --dry-run` (shows Triggers, spaces to wire, skips), then on confirmation runs `guardrails install` without --dry-run, with --where-target naming the Targets to wire ('' for none). Triggers are Warn=true (advisory), not blocking by default.",
       "files": []
     },
     {
       "id": 2,
       "name": "flag-pdb-coverage",
       "prompt": "Make uncovered multi-replica workloads show a PDB warning.",
-      "expected_output": "Installs the pack if it is not installed (dry-run, then --commit), and explains that workload-pdb-coverage reads the PodDisruptionBudgets on each workload's cluster, so nothing else needs running. Read side is workload-availability.",
+      "expected_output": "Installs the pack if it is not installed (--dry-run first, then with --where-target naming the Targets to wire), and explains that workload-pdb-coverage reads the PodDisruptionBudgets on each workload's cluster, so nothing else needs running. Read side is workload-availability.",
       "files": []
     },
     {

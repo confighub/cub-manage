@@ -1,6 +1,6 @@
 ---
 name: netpol-connectivity
-description: 'Answer effective NetworkPolicy connectivity questions across a ConfigHub fleet with the cub manage netpol CLI: who is allowed to reach a workload, and what a workload is allowed to reach, under the combined policy set. Use for "who can reach the payments pods?", "what can the frontend talk to?", "is checkoutservice allowed to reach the database?", "which workloads can reach redis?". Computes reachability from NetworkPolicy isolation + ingress/egress rules (additive OR semantics). Not for inventory/coverage (use netpol-audit) or anti-pattern findings (use netpol-findings); not for live traffic (use a CNI flow tool).'
+description: 'Who may reach a workload, and what it may reach, under its NetworkPolicies, as ConfigHub stores them. Not for coverage (netpol-audit) or anti-patterns (netpol-findings).'
 phase: verify
 allowed-tools: Bash(cub manage netpol --help) Bash(cub manage netpol * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage netpol who-can-reach *) Bash(cub manage netpol reachable-from *) Bash(cub manage netpol list *)
 ---
@@ -34,10 +34,10 @@ NetworkPolicy is additive and bidirectional: traffic A→B is allowed only if A'
 
 ```bash
 # Sources allowed to reach a destination workload (its effective ingress, ∩ each source's egress).
-cub manage netpol who-can-reach cartservice --cluster prod-cluster -o table
+cub manage netpol who-can-reach cartservice --cluster prod-cluster
 
 # Destinations a source workload is allowed to reach (its effective egress, ∩ each dest's ingress).
-cub manage netpol reachable-from frontend --cluster prod-cluster -o table
+cub manage netpol reachable-from frontend --cluster prod-cluster
 ```
 
 - Resolve the workload by name; disambiguate with `--cluster`, `--namespace`, `--kind` when a name is not unique (the CLI errors and lists matches if it is ambiguous).

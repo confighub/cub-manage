@@ -44,7 +44,7 @@ to harden, --where-resource selects it, as in
 
 The dry run prints the diff: each path the functions would set, with its value
 before and after. The Unit is edited, not published — rolling it out is a
-separate 'cub release publish <space>'. Dry-run unless --commit --change-desc;
+separate 'cub release publish <space>'. Writes with --change-desc; --dry-run previews;
 never bypasses ValidationErrors.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -100,7 +100,7 @@ Pick a --tier (small=100m/128Mi, medium=250m/256Mi, large=500m/512Mi) or give
 explicit --cpu and --memory. --container selects the container by name (default
 '*' = all). Operation is 'all' (set unconditionally).
 
-Dry-run unless --commit --change-desc; never bypasses ValidationErrors.`,
+Writes with --change-desc; --dry-run previews; never bypasses ValidationErrors.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if tier != "" {
@@ -164,8 +164,8 @@ liveness, readiness, and startup probes (on the first container port) to
 containers that don't already have them.
 
 Override the probe paths with --liveness-path / --readiness-path / --startup-path
-(each defaults to /healthz). Dry-run unless --commit --change-desc; never bypasses
-ValidationErrors.`,
+(each defaults to /healthz). Writes with --change-desc; --dry-run previews; never
+bypasses ValidationErrors.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ch, err := commit.Change(fmt.Sprintf("add probe defaults to %s", args[0]))

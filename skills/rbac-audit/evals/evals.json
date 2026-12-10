@@ -5,21 +5,21 @@
       "id": 1,
       "name": "fleet-inventory",
       "prompt": "What RBAC do we have across the fleet? Give me a per-cluster breakdown.",
-      "expected_output": "Runs `cub manage preflight` first, then `cub manage rbac snapshot` (JSON, or -o table) and reports the per-cluster counts of roles/cluster-roles/role-bindings/cluster-role-bindings/service-accounts plus totals. Does not mutate, does not fall back to kubectl.",
+      "expected_output": "Runs `cub manage preflight` first, then `cub manage rbac snapshot` (a table, or -o json) and reports the per-cluster counts of roles/cluster-roles/role-bindings/cluster-role-bindings/service-accounts plus totals. Does not mutate, does not fall back to kubectl.",
       "files": []
     },
     {
       "id": 2,
       "name": "list-clusterrolebindings-one-cluster",
       "prompt": "List every ClusterRoleBinding on the prod-use2-oci cluster.",
-      "expected_output": "Runs `cub manage rbac list --kind ClusterRoleBinding --cluster prod-use2-oci` (optionally -o table or piped through jq for names) and reports the bindings. Uses the --kind and --cluster filters rather than post-filtering, does not mutate.",
+      "expected_output": "Runs `cub manage rbac list --kind ClusterRoleBinding --cluster prod-use2-oci` (optionally -o json, or -o jq=... for names) and reports the bindings. Uses the --kind and --cluster filters rather than post-filtering, does not mutate.",
       "files": []
     },
     {
       "id": 3,
       "name": "service-accounts-by-cluster",
       "prompt": "How many service accounts does each cluster have?",
-      "expected_output": "Uses `cub manage rbac snapshot` and reads the serviceAccounts count per cluster (e.g. via jq on the JSON), reporting the per-cluster numbers. Does not enumerate via kubectl.",
+      "expected_output": "Uses `cub manage rbac snapshot` and reads the serviceAccounts count per cluster (e.g. via -o jq=...), reporting the per-cluster numbers. Does not enumerate via kubectl.",
       "files": []
     },
     {

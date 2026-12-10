@@ -1,13 +1,13 @@
 ---
 name: rbac-guardrails
-description: 'Install and inspect the RBAC guardrail policy pack across a ConfigHub fleet with the cub manage rbac CLI. Use for "enforce RBAC policy", "block wildcard roles / privilege escalation / cluster-admin bindings", "set up RBAC guardrails", "wire the guardrail triggers to my spaces", "which units have RBAC warnings?", "are our RBAC policies installed?". Installs three Warn=true Triggers in a policy Space, labeled Pack: rbac, and adds the rbac group to each in-scope Space''s WhereTrigger; dry-run by default, --commit to apply. Not for one-off validation (use rbac-findings), not for editing RBAC config (use rbac-edit); promoting a guardrail to blocking and applying changes are done with cub directly.'
+description: 'Install and check the RBAC guardrail rules (wildcards, privilege escalation, cluster-admin bindings). Not for one-off findings (rbac-findings) or edits (rbac-edit).'
 phase: act
 allowed-tools: Bash(cub manage rbac --help) Bash(cub manage rbac * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage rbac findings *) Bash(cub manage rbac guardrails *) Bash(cub manage guardrails status *) Bash(cub manage guardrails exception list *)
 ---
 
 # rbac-guardrails
 
-Install and inspect a small pack of RBAC validation policies, defined once in a policy Space and enforced in each Space that opts into the `rbac` group. Installation is **dry-run by default**; nothing changes until you re-run with `--commit`.
+Install and inspect a small pack of RBAC validation policies, defined once in a policy Space and enforced in each Space that opts into the `rbac` group. `--dry-run` previews the installation.
 
 ## The pack
 
@@ -24,7 +24,7 @@ These are some of the pack's rules; `cub manage rbac guardrails --help` lists th
 Triggers are created with **Warn=true** → they produce advisory **ValidationWarnings**, never blocking **ValidationErrors**. Installing on an existing fleet never blocks anyone. Promote one to blocking later (a single change, fleet-wide):
 
 ```bash
-cub manage guardrails update rbac-no-wildcards --policy-space <policy-space> --enforce --commit
+cub manage guardrails update rbac-no-wildcards --policy-space <policy-space> --enforce
 ```
 
 ## Why this matters
@@ -48,7 +48,7 @@ So the rules run on every Mutation in those Spaces, another tool's group is adde
 
 - One-off, non-installed validation of current config — use **rbac-findings**.
 - Editing RBAC config to fix a violation — use **rbac-edit**.
-- Promoting a guardrail to blocking (`cub manage guardrails update <rule> --enforce --commit`) or applying Units — those are done deliberately by the user.
+- Promoting a guardrail to blocking (`cub manage guardrails update <rule> --enforce`) or applying Units — those are done deliberately by the user.
 
 ## Preflight gates
 
@@ -59,20 +59,20 @@ So the rules run on every Mutation in those Spaces, another tool's group is adde
 
 1. **Plan (dry-run).** Always start here; it changes nothing:
    ```bash
-   cub manage rbac guardrails install -o table
-   cub manage rbac guardrails install --where-space "Labels.Environment = 'prod'" -o table   # narrow scope
+   cub manage rbac guardrails install --dry-run
+   cub manage rbac guardrails install --where-space "Labels.Environment = 'prod'" --dry-run   # narrow scope
    ```
    The plan lists the policy Space and group, which Spaces would be wired, which are already wired, and which are skipped (with the reason — a custom WhereTrigger, a TriggerFilterID, or their own Triggers). Spaces that select Triggers another way are **reported, not modified**.
 2. **Review** the wire list and skips with the user. Skipped Spaces need the `rbac` group added to whatever they already select — call that out.
 3. **Apply** once the plan looks right:
    ```bash
-   cub manage rbac guardrails install --commit
-   cub manage rbac guardrails install --where-space "Labels.Environment = 'prod'" --commit
+   cub manage rbac guardrails install
+   cub manage rbac guardrails install --where-space "Labels.Environment = 'prod'"
    ```
    Install is idempotent; re-running updates the Triggers to this version of the rules and re-lists the Triggers of Spaces already wired.
 4. **Verify** what the guardrails now flag:
    ```bash
-   cub manage guardrails status -o table     # Units with ValidationWarnings / ValidationErrors
+   cub manage guardrails status     # Units with ValidationWarnings / ValidationErrors
    ```
    To resolve a warning, hand off to **rbac-edit** (fix the config) or **rbac-findings** (understand it).
 
@@ -92,18 +92,18 @@ Each rule's Trigger skips the resources carrying its exception annotation; the o
 
 - `--policy-space` (default `common`) — where the Triggers live.
 - `--where-space` — ConfigHub filter to narrow which Spaces get wired.
-- `--commit` — apply the plan (omit for dry-run). `-o table` / `-o json` for the plan/result.
+- `--dry-run` — show the plan without applying it. `-o json` for a program to parse.
 
 ## Tool boundary
 
-- Allowed: `cub manage rbac guardrails install` (dry-run + commit), `cub manage guardrails status`, `cub manage rbac findings`.
+- Allowed: `cub manage rbac guardrails install` (`--dry-run`, then without it), `cub manage guardrails status`, `cub manage rbac findings`.
 - Not allowed: promoting to blocking, applying Units, deleting policy objects, raw `kubectl`. Those are deliberate `cub` actions for the user.
 
 ## Stop conditions
 
 - Dry-run shows nothing to wire and everything already wired — report that the pack is installed; offer `cub manage guardrails status`.
 - Spaces are skipped for custom trigger wiring — report them so the user can fold the `rbac` group into their existing selection.
-- The user wants a guardrail to actually block (not warn) — point to `cub manage guardrails update <rule> --policy-space <policy-space> --enforce --commit`, after `cub manage guardrails rollout` shows how many Units it would block.
+- The user wants a guardrail to actually block (not warn) — point to `cub manage guardrails update <rule> --policy-space <policy-space> --enforce`, after `cub manage guardrails rollout` shows how many Units it would block.
 
 ## References
 

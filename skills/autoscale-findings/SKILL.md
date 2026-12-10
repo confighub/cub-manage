@@ -1,6 +1,6 @@
 ---
 name: autoscale-findings
-description: 'Produce severity-ranked Kubernetes autoscaling findings across a ConfigHub fleet with the cub manage autoscale CLI. Flags autoscalers that are pinned (min == max, can''t scale), workloads with no HPA/ScaledObject, the cross-resource case where a PodDisruptionBudget''s minAvailable blocks all voluntary eviction at the autoscaler''s minReplicas, a VerticalPodAutoscaler that fights an HPA on the same resource, and a VPA with no target. Use for "what autoscaling problems do we have?", "which HPAs can''t scale?", "which workloads lack an autoscaler?", "is any PDB blocking scale-down?", "does any VPA fight an HPA?". Not for the raw autoscaler inventory (use autoscale-audit), fixing autoscaling (use autoscale-edit), or live cluster state (use kubectl); analysis is over ConfigHub-managed Units only.'
+description: 'Ranked autoscaling problems in ConfigHub: pinned autoscalers, workloads with none, PDBs that block scale-down, a VPA fighting an HPA. Not for the inventory (autoscale-audit) or fixes (autoscale-edit).'
 phase: verify
 allowed-tools: Bash(cub manage autoscale --help) Bash(cub manage autoscale * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage autoscale findings) Bash(cub manage autoscale findings *)
 ---
@@ -40,7 +40,7 @@ High-signal checks that need no live cluster facts, over **ConfigHub-managed Uni
 
 ## The toolkit
 
-- `cub manage autoscale findings -o table` — severity-ranked findings (`--severity`, `--analyzer pinned-autoscaler|pdb-blocks-min-scale|vpa-hpa-conflict|vpa-no-target|missing-autoscaler`, `--cluster`, `--namespace`). `--severity` is an exact match: `--severity high` shows only high findings.
+- `cub manage autoscale findings` — severity-ranked findings (`--severity`, `--analyzer pinned-autoscaler|pdb-blocks-min-scale|vpa-hpa-conflict|vpa-no-target|missing-autoscaler`, `--cluster`, `--namespace`). `--severity` is an exact match: `--severity high` shows only high findings.
 
 Server-side `--where` + label shorthands scope the fleet.
 

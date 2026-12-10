@@ -73,7 +73,7 @@ Spaces instead -- Spaces with no release Target, which deploy nowhere -- each
 judged by its own workloads (and listed under its slug as the cluster); the
 variants made from a base pick the labels up when they are upgraded from it.
 
-Dry-run unless --commit --change-desc; the dry run shows each Unit's diff.`,
+Writes with --change-desc; --dry-run previews; the dry run shows each Unit's diff.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			switch level {

@@ -1,6 +1,6 @@
 ---
 name: namespace-consistency
-description: 'Check whether each of a component''s workloads runs in the same namespace on every cluster, and its pod-security level is the same across its variant Spaces (environments / regions / clusters) in ConfigHub, using the cub manage namespace CLI. Use for "is our namespace the same across dev/staging/prod?", "which components have drifted namespace names?", "is pod-security consistent across variants of X?", "check cross-variant namespace consistency". Not for a namespace's own Namespace object or pod-security label (use namespace-findings / namespace-pod-security) or the full ranked findings list (use namespace-findings); read-only, ConfigHub-managed Units only.'
+description: 'Check that a component''s workloads use the same namespace, and pod-security level, in every variant (dev, staging, prod, regions). Not for one namespace''s own problems (namespace-findings).'
 phase: verify
 allowed-tools: Bash(cub manage namespace --help) Bash(cub manage namespace * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage namespace consistency) Bash(cub manage namespace consistency *)
 ---
@@ -37,8 +37,8 @@ The invariant is that a workload keeps its namespace on every cluster — dev, e
 Per component: the variant Spaces, the distinct namespace name(s) and pod-security level(s) seen across them, and whether they are consistent (plus a description of any drift).
 
 ```bash
-cub manage namespace consistency -o table
-cub manage namespace consistency --issues-only -o table   # just the drift
+cub manage namespace consistency
+cub manage namespace consistency --issues-only   # just the drift
 cub manage namespace consistency --component apptique
 ```
 

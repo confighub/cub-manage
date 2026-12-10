@@ -32,12 +32,12 @@ it locally (no server-side function), and writes the result back as a
 new Unit revision. cpu/memory Resource metrics become KEDA cpu/memory triggers;
 Pods/Object/External metrics are not converted (KEDA needs a matching scaler).
 
-Dry-run by default (shows what the conversion would change); --commit
---change-desc writes the revision. Deploying KEDA ScaledObjects requires the KEDA
+--change-desc writes the revision; --dry-run shows what the conversion would
+change. Deploying KEDA ScaledObjects requires the KEDA
 operator installed in the target cluster.
 
 To schema-validate the generated ScaledObject automatically, install the
-tool-level basic group ('cub manage guardrails install --commit'): its
+tool-level basic group ('cub manage guardrails install'): its
 validate rule runs vet-schemas on every change, and the KEDA schemas are in
 its catalog.`,
 		Args: cobra.ExactArgs(1),

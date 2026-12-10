@@ -5,7 +5,7 @@
       "id": 1,
       "name": "rightsize-prod-dry-run",
       "prompt": "We're over-provisioned in prod. Rightsize the workloads from what the VPAs recommend.",
-      "expected_output": "Runs `cub manage preflight`, previews `cub manage autoscale rightsize --environment prod -o table` (dry-run), shows the before → after requests and what was left as it is, flags large memory cuts, and only commits with `--commit --change-desc` after the user agrees. Does not publish a Release.",
+      "expected_output": "Runs `cub manage preflight`, previews `cub manage autoscale rightsize --environment prod --dry-run`, shows the before → after requests and what was left as it is, flags large memory cuts, and only writes, without `--dry-run` and with `--change-desc`, after the user agrees. Does not publish a Release.",
       "files": []
     },
     {
@@ -26,7 +26,7 @@
       "id": 4,
       "name": "cautious-cpu-only",
       "prompt": "Only trim CPU requests, and leave some headroom.",
-      "expected_output": "Previews `cub manage autoscale rightsize --resources cpu --use upperBound` (scoped as the user says) and commits only after review.",
+      "expected_output": "Previews `cub manage autoscale rightsize --resources cpu --use upperBound` (scoped as the user says) with `--dry-run`, and writes with `--change-desc` only after review.",
       "files": []
     },
     {

@@ -5,7 +5,7 @@
       "id": 1,
       "name": "install-dry-run-then-commit",
       "prompt": "Set up namespace guardrails so namespaces without pod-security get flagged.",
-      "expected_output": "Runs preflight, previews `cub manage namespace guardrails install` (dry-run, shows the policy Space, Triggers, Filter, and spaces to wire), then installs with --commit. Notes Triggers are Warn=true (advisory) and that existing Units re-evaluate on next mutation (or --refresh-triggers). Does not bypass gates.",
+      "expected_output": "Runs preflight, previews `cub manage namespace guardrails install --dry-run` (shows the policy Space, Triggers, Filter, and spaces to wire), then installs by running it again without --dry-run. Notes Triggers are Warn=true (advisory) and that existing Units re-evaluate on next mutation (or --refresh-triggers). Does not bypass gates.",
       "files": []
     },
     {
@@ -19,7 +19,7 @@
       "id": 3,
       "name": "workloads-at-namespace-level",
       "prompt": "Warn on workloads that don't meet their namespace's Pod Security level.",
-      "expected_output": "Previews then installs the namespace guardrail pack (`cub manage namespace guardrails install`, then --commit), whose namespace-pod-security-standard rule checks each workload at the level in its own pod-security.kubernetes.io/enforce label, and notes that `cub manage namespace pod-security set` copies each namespace's level onto its workloads; unlabeled workloads are not checked.",
+      "expected_output": "Previews then installs the namespace guardrail pack (`cub manage namespace guardrails install --dry-run`, then without --dry-run), whose namespace-pod-security-standard rule checks each workload at the level in its own pod-security.kubernetes.io/enforce label, and notes that `cub manage namespace pod-security set` copies each namespace's level onto its workloads; unlabeled workloads are not checked.",
       "files": []
     },
     {

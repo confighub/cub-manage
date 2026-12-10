@@ -5,21 +5,21 @@
       "id": 1,
       "name": "harden-dry-run-then-commit",
       "prompt": "Harden the frontend deployment in apptique-prod.",
-      "expected_output": "Runs `cub manage preflight`, previews `cub manage workload harden apptique-prod/frontend` (dry-run), then on confirmation commits with --commit --change-desc. Does not publish a Release; does not bypass gates.",
+      "expected_output": "Runs `cub manage preflight`, previews `cub manage workload harden apptique-prod/frontend --dry-run`, then on confirmation writes with --change-desc. Does not publish a Release; does not bypass gates.",
       "files": []
     },
     {
       "id": 2,
       "name": "set-resources-tier",
       "prompt": "Give the checkout deployment medium CPU/memory requests and limits.",
-      "expected_output": "Runs `cub manage workload set-resources <space>/checkout --tier medium` dry-run then --commit --change-desc. Reports the mutation; no cluster apply.",
+      "expected_output": "Runs `cub manage workload set-resources <space>/checkout --tier medium` with --dry-run, then with --change-desc. Reports the mutation; no cluster apply.",
       "files": []
     },
     {
       "id": 3,
       "name": "ensure-pdb",
       "prompt": "Add a PodDisruptionBudget for the web deployment.",
-      "expected_output": "Runs `cub manage workload ensure-pdb <space>/web` dry-run (shows the PDB Unit it would create and its diff) then --commit --change-desc, creating the PDB Unit (not released).",
+      "expected_output": "Runs `cub manage workload ensure-pdb <space>/web --dry-run` (shows the PDB Unit it would create and its diff), then with --change-desc, creating the PDB Unit (not released).",
       "files": []
     },
     {

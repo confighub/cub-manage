@@ -1,13 +1,13 @@
 ---
 name: scheduling-place
-description: 'Set Kubernetes workload placement as config-as-data with the cub manage scheduling CLI — nodeSelector, tolerations, and node affinity — one workload or across a whole selector via reusable placement profiles. Use for "pin this workload to the gpu pool", "add a toleration for the spot taint", "put the ml deployments on the gpu nodes", "set node affinity to a zone", "apply the placement-gpu profile", "roll placement downstream". Dry-run by default; requires --commit --change-desc. Not for read-only checks (use scheduling-audit / scheduling-findings), enforcement Triggers (use scheduling-guardrails), or how replicas spread across zones and nodes — topology spread / pod anti-affinity (use scheduling-spread).'
+description: 'Set where a workload may run: nodeSelector, tolerations, node affinity, one workload or many with a placement profile. Not for spreading replicas (scheduling-spread) or checks (scheduling-audit/findings).'
 phase: act
 allowed-tools: Bash(cub manage scheduling --help) Bash(cub manage scheduling * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage scheduling placement *) Bash(cub manage scheduling findings *) Bash(cub manage scheduling set-node-selector *) Bash(cub manage scheduling set-tolerations *) Bash(cub manage scheduling set-node-affinity *) Bash(cub manage profile) Bash(cub manage profile *) Bash(cub manage scheduling fleet-edit *)
 ---
 
 # scheduling-place
 
-Set where workloads land — as data, dry-run by default. One workload, or across a `--where` selector via a placement profile.
+Set where workloads land — as data; `--dry-run` previews. One workload, or across a `--where` selector via a placement profile.
 
 - **`set-node-selector <space>/<unit> --selector k=v`** — pin to matching nodes.
 - **`set-tolerations <space>/<unit> --toleration key[=value][:effect]`** — tolerate node taints.
@@ -19,7 +19,7 @@ All **edit Units but do not publish them** — rolling out is a separate `cub re
 
 ## Why this matters
 
-A toleration only *permits* scheduling onto a tainted node — pair it with a nodeSelector or node affinity to actually land there. `cub manage scheduling` edits the source of record with `set-yq` under the hood; everything is **dry-run by default** and requires `--commit --change-desc`, and never bypasses ValidationErrors.
+A toleration only *permits* scheduling onto a tainted node — pair it with a nodeSelector or node affinity to actually land there. `cub manage scheduling` edits the source of record with `set-yq` under the hood; a write needs `--change-desc`, and `--dry-run` previews it, and never bypasses ValidationErrors.
 
 ## When to use
 
@@ -50,7 +50,7 @@ A toleration only *permits* scheduling onto a tainted node — pair it with a no
    cub manage scheduling set-node-selector ml-prod/trainer --selector pool=gpu
    cub manage scheduling fleet-edit --profile placement-gpu --environment prod --component ml
    ```
-3. **Commit** with `--commit --change-desc` (summary + verbatim user prompt).
+3. **Write** by running it again with `--change-desc` in place of `--dry-run` (summary + verbatim user prompt).
 4. **Verify**: `cub manage scheduling placement --cluster <c> --namespace <ns>` shows the workload constrained; `findings` clears.
 5. **Roll out** is a separate step — hand off to `release-publish`.
 
@@ -66,7 +66,7 @@ A toleration only *permits* scheduling onto a tainted node — pair it with a no
 
 ## Tool boundary
 
-Allowed: `set-node-selector`, `set-tolerations`, `set-node-affinity`, `cub manage profile`, `fleet-edit` (dry-run by default; `--commit` passes `--change-desc`), and the read commands. Not allowed: bypassing gates, `kubectl` mutations, publishing a Release.
+Allowed: `set-node-selector`, `set-tolerations`, `set-node-affinity`, `cub manage profile`, `fleet-edit` (`--dry-run` previews; a write needs `--change-desc`), and the read commands. Not allowed: bypassing gates, `kubectl` mutations, publishing a Release.
 
 ## References
 

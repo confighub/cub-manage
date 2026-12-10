@@ -1,6 +1,6 @@
 ---
 name: autoscale-guardrails
-description: 'Install and inspect the autoscaling enforcement pack with the cub manage autoscale CLI — a Warn=true vet-cel Trigger in the common Space that flags any HPA/ScaledObject that is pinned (min == max), added to in-scope Spaces as the autoscale guardrail group — and the tool-level basic group (cub manage guardrails install), whose validate rule (vet-schemas) schema-validates every mutation (the post-convert check for convert-keda output, since keda.sh is in the schema catalog). guardrails install (dry-run by default) and status (Units with ValidationWarnings/Gates). It also flags a VerticalPodAutoscaler that fights an HPA, and, opted into with --check, a workload with no VPA. Use for "enforce that no HPA is pinned", "make sure converted ScaledObjects pass schema validation", "flag workloads without a VPA", "which autoscalers are flagged?". Not for read-only findings (use autoscale-findings) or fixing autoscaling (use autoscale-edit).'
+description: 'Install and check the autoscaling guardrail rules (pinned HPAs, VPA/HPA conflicts, workloads without a VPA) and schema validation of every change. Not for one-off findings (autoscale-findings) or fixes (autoscale-edit).'
 phase: act
 allowed-tools: Bash(cub manage autoscale --help) Bash(cub manage autoscale * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage autoscale guardrails) Bash(cub manage autoscale guardrails *) Bash(cub manage guardrails install *) Bash(cub manage guardrails status *) Bash(cub manage guardrails exception list *)
 ---
@@ -9,7 +9,7 @@ allowed-tools: Bash(cub manage autoscale --help) Bash(cub manage autoscale * --h
 
 Turn the autoscaling anti-patterns into **enforcement** — advisory ValidationWarnings (promotable to blocking ValidationErrors) that fire in the normal apply pipeline.
 
-- **`cub manage autoscale guardrails install`** — creates the `common` Space and a `Warn=true` Trigger, labeled `Pack: autoscale`, then adds the `autoscale` group to each in-scope Space's `WhereTrigger`. **Dry-run by default**; re-run with `--commit`.
+- **`cub manage autoscale guardrails install`** — creates the `common` Space and a `Warn=true` Trigger, labeled `Pack: autoscale`, then adds the `autoscale` group to each in-scope Space's `WhereTrigger`. `--dry-run` previews it.
   - `autoscale-not-pinned` (`vet-cel`) — an HPA/ScaledObject must not have `min == max`.
   - `autoscale-min-replicas` (`vet-cel`) — an HPA keeps at least 2 replicas (`minReplicas` unset is 1).
   - `autoscale-target` (`vet-cel`) — the scale target is on the cluster, does not set `replicas` (each apply would reset the scale), and its containers request the CPU or memory a utilization metric measures. It reads the workloads of the Units released to the same Target; a Unit with no Target passes.
@@ -26,8 +26,8 @@ Turn the autoscaling anti-patterns into **enforcement** — advisory ValidationW
 
 ## When to use
 
-- "Enforce that no HPA is ever pinned." → `guardrails install` (preview), then `--commit`.
-- "Make sure converted ScaledObjects pass schema validation." → the `validate` Trigger: `cub manage guardrails install` (preview), then `--commit`.
+- "Enforce that no HPA is ever pinned." → `guardrails install --dry-run`, then without `--dry-run`.
+- "Make sure converted ScaledObjects pass schema validation." → the `validate` Trigger: `cub manage guardrails install --dry-run`, then without `--dry-run`.
 - "Flag every workload without a VPA (cost optimization)." → `guardrails install --check autoscale-vpa-coverage`.
 - "Catch Java services whose heap doesn't fit their limit." → `guardrails install --check autoscale-runtime-memory`.
 - "Which autoscalers are flagged?" → `cub manage guardrails status`.
@@ -45,9 +45,9 @@ Turn the autoscaling anti-patterns into **enforcement** — advisory ValidationW
 
 ## The loop
 
-1. **Preview** (dry-run — the default): `cub manage autoscale guardrails install -o table` — prints the Triggers, which Spaces it would wire, which are already wired, and which it skips (with the reason).
-2. **Install** with `--commit`: `cub manage autoscale guardrails install --commit` (and `cub manage guardrails install --commit` for schema validation). The Triggers are `Warn=true` (advisory). Promote one to blocking with `cub manage guardrails update <slug> --enforce --commit`.
-3. **Check** what's flagged: `cub manage guardrails status -o table`.
+1. **Preview** with `--dry-run`: `cub manage autoscale guardrails install --dry-run` — prints the Triggers, which Spaces it would wire, which are already wired, and which it skips (with the reason).
+2. **Install** by running it without `--dry-run`: `cub manage autoscale guardrails install` (and `cub manage guardrails install` for schema validation). The Triggers are `Warn=true` (advisory). Promote one to blocking with `cub manage guardrails update <slug> --enforce`.
+3. **Check** what's flagged: `cub manage guardrails status`.
 4. **Fix** flagged autoscalers via **autoscale-edit**, then re-check.
 
 ## Exceptions
@@ -65,11 +65,11 @@ That rule's Trigger skips the resources carrying it; the other rules still check
 ## Stop conditions
 
 - A Space is skipped (its own Triggers, a custom WhereTrigger, or a TriggerFilterID) — report it; wiring it means adding the `autoscale` group to that Space's existing selection, not overwriting it.
-- The user wants a blocking gate now — install advisory first, verify, then `cub manage guardrails update <rule> --enforce --commit`.
+- The user wants a blocking gate now — install advisory first, verify, then `cub manage guardrails update <rule> --enforce`.
 
 ## Tool boundary
 
-Allowed: `cub manage autoscale guardrails install` and `cub manage guardrails install` (dry-run unless `--commit`), `status`. Not allowed: bypassing gates, `kubectl` mutations, publishing a Release. Fixing flagged autoscalers is **autoscale-edit**.
+Allowed: `cub manage autoscale guardrails install` and `cub manage guardrails install` (`--dry-run` previews), `status`. Not allowed: bypassing gates, `kubectl` mutations, publishing a Release. Fixing flagged autoscalers is **autoscale-edit**.
 
 ## References
 

@@ -34,8 +34,8 @@ as the Service. It creates the Unit, or brings an existing one up to date, so
 running it again changes nothing.
 
 The endpoint port defaults to the Service's metrics port (--port to override).
-Refuses when the Service has no metrics port and no --port. Dry-run unless
---commit --change-desc.`,
+Refuses when the Service has no metrics port and no --port. Writes with --change-desc; --dry-run
+previews.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ch, err := commit.Change(fmt.Sprintf("ensure ServiceMonitor for %s", args[0]))

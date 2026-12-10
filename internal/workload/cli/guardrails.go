@@ -203,7 +203,7 @@ no-cloud-credential-mounts to know which paths hold credentials.
 
 Triggers are created with Warn=true (advisory ValidationWarnings, never blocking).
 Promote one to blocking once its warnings are worked down with:
-  cub manage guardrails update <rule> --enforce --commit
+  cub manage guardrails update <rule> --enforce
 
 Except one resource from a rule with 'cub manage guardrails exception add';
 'cub manage guardrails exception list' shows what is excepted, and why.`,

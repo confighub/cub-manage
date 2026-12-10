@@ -1,6 +1,6 @@
 ---
 name: scheduling-findings
-description: 'Produce severity-ranked Kubernetes scheduling-constraint findings across a ConfigHub fleet with the cub manage scheduling CLI — controllers that tolerate a taint but do not constrain where they land, and topology spread / pod anti-affinity that cannot work as written (minDomains without DoNotSchedule, a selector that misses the workload''s own Pods, a topology key no node carries, minDomains above the zone count, a hard spread without matchLabelKeys over a rollout, required anti-affinity per node). Use for "what scheduling problems do we have?", "which workloads tolerate a taint but do not pin a node pool?", "is any spread constraint broken?", "which workloads could stay Pending because of their spread?", "scheduling findings for the ml component". Not for the raw placement / spread report (use scheduling-audit), fixing placement (use scheduling-place), fixing spread (use scheduling-spread), or PodDisruptionBudget coverage (use workload-availability); analysis is over ConfigHub-managed Units only.'
+description: 'Ranked scheduling problems: tolerations without placement, and spread or anti-affinity that cannot work as written. Not for the report (scheduling-audit) or fixes (scheduling-place/spread).'
 phase: verify
 allowed-tools: Bash(cub manage scheduling --help) Bash(cub manage scheduling * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage scheduling findings) Bash(cub manage scheduling findings *)
 ---
@@ -45,7 +45,7 @@ The checks on node labels and zones use the facts collected onto each cluster's 
 
 ## The toolkit
 
-- `cub manage scheduling findings -o table` — severity-ranked findings (`--severity`, `--analyzer <name>[,<name>…]`, `--cluster`, `--namespace`).
+- `cub manage scheduling findings` — severity-ranked findings (`--severity`, `--analyzer <name>[,<name>…]`, `--cluster`, `--namespace`).
 
 Server-side `--where` + label shorthands scope the fleet; `--cluster` / `--namespace` are client-side.
 

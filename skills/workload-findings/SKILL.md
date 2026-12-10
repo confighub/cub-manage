@@ -1,6 +1,6 @@
 ---
 name: workload-findings
-description: 'Produce a severity-ranked list of Kubernetes workload-readiness findings across a ConfigHub fleet with the cub manage workload CLI, spanning every readiness check (security, resources, probes, hygiene, availability). Use for "what is wrong with our workloads, ranked?", "show the high-severity workload issues", "workload findings for the payments component", "audit workload readiness across the fleet". Not for the raw per-workload scorecard (use workload-audit), PDB-only coverage (use workload-availability), or fixing issues (use workload-harden); analysis is over ConfigHub-managed Units only.'
+description: 'Ranked workload-readiness problems across the fleet: security, resources, probes, availability. Not for the per-workload scorecard (workload-audit) or fixes (workload-harden).'
 phase: verify
 allowed-tools: Bash(cub manage workload --help) Bash(cub manage workload * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage workload findings) Bash(cub manage workload findings *)
 ---
@@ -38,7 +38,7 @@ Flatten the fleet readiness scorecard into a single **severity-ranked list** of 
 One finding per failed check, sorted high → low, each carrying the analyzer (the check's name), cluster, namespace, kind, name, and message.
 
 ```bash
-cub manage workload findings -o table
+cub manage workload findings
 cub manage workload findings --severity high
 cub manage workload findings --analyzer missing-pdb,pdb-blocks-eviction,missing-spread --environment prod
 ```

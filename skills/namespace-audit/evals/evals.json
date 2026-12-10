@@ -12,7 +12,7 @@
       "id": 2,
       "name": "fleet-inventory",
       "prompt": "Give me a per-cluster count of namespaces and workloads.",
-      "expected_output": "Runs `cub manage namespace snapshot` (optionally -o table or jq on the JSON) and reports per-cluster namespaces / workloads counts plus totals.",
+      "expected_output": "Runs `cub manage namespace snapshot` (optionally -o json, or -o jq=...) and reports per-cluster namespaces / workloads counts plus totals.",
       "files": []
     },
     {

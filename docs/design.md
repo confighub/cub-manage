@@ -68,8 +68,8 @@ and a guardrail that keeps it fixed.
 ## 3. Users
 
 Every command is designed to be driven by an AI agent working in a terminal, and to be usable by
-a person. That shapes the output (JSON by default, compact, with provenance rather than whole
-manifests), the safety model (§8), and how the tool is taught: through agent skills in
+a person. That shapes the output (a table by default and JSON for a program, compact, with
+provenance rather than whole manifests), the safety model (§8), and how the tool is taught: through agent skills in
 [`skills/`](../skills), one per task, rather than human user guides.
 
 ## 4. Architecture
@@ -105,7 +105,7 @@ functions is `autoscale convert-keda`, which runs the `convert-hpa-to-keda` func
 writes back the result.
 
 Every write reports the same way, whether it edited Units or created them: one row per Unit, what
-changed in each, path by path, and after a commit, that nothing is released until the Space is
+changed in each, path by path, and after a write, that nothing is released until the Space is
 (`cub release publish <space>`).
 
 **Profiles.** A profile is a named, reusable edit: a ConfigHub Invocation that wraps a function
@@ -119,7 +119,7 @@ change is always a deliberate one.
 
 **Guardrails.** Each group has a pack of validating Triggers, defined once in the `common` Space
 and selected by each Space, or Target, that opts into the group. Rules install as warnings and are
-made blocking with `cub manage guardrails update <slug> --enforce --commit`, which installing again
+made blocking with `cub manage guardrails update <slug> --enforce`, which installing again
 leaves in place. A resource is excepted from one rule by the annotation
 `exceptions.guardrails.confighub.com/<rule>`, whose value says why. `cub manage guardrails
 exception` adds, removes and lists them: an exception is a decision about one resource, so `add`
@@ -211,7 +211,7 @@ A group's help lists its read commands, then its write commands, under those two
 | `list`                   | read  | Enumerate the group's resources across the fleet, one row per resource                        |
 | `findings`               | read  | Severity-ranked findings from every analyzer the group has                                     |
 | `fleet-edit --profile`   | write | Apply one of the library's profiles to the group's kinds in every Unit a selector names        |
-| `guardrails install`     | write | Plan, or with `--commit` install, the group's pack and opt Spaces into it                      |
+| `guardrails install`     | write | Install, or with `--dry-run` plan, the group's pack and opt Spaces into it                     |
 
 Every `list` prints the same row — cluster, kind, name, namespace, Space, Unit — and `autoscale`'s
 adds the autoscaler's target and replica range. Every `findings` prints the same report: findings of
@@ -253,18 +253,18 @@ display filters. A command that needs every resource to judge the ones it change
 applies the scope to what it writes: `namespace pod-security set` judges a namespace by all of its
 workloads, wherever their Units are, and labels the namespaces the scope selects.
 
-Output: `-o`/`--output` on every command — `json` (the default), `yaml`, `table`, `jq=<expr>`,
+Output: `-o`/`--output` on every command — `table` (the default), `json`, `yaml`, `jq=<expr>`,
 `yq=<expr>`.
 
-Writes: `--commit`, without which a write is a dry run, and `--change-desc`, required with it.
+Writes: `--change-desc`, which every write requires, and `--dry-run`, which previews the write instead.
 And the guards ConfigHub holds every change to, as `cub` takes them: `--guard` and
 `--inherited-guard` record a reason (`KEY=VALUE`) on the paths the write changes, and `--clearance`
 lets it overwrite paths guarded for the reasons it names; a write is cleared for the guards it
 records. A Unit whose configuration is uploaded from somewhere else needs `--guard
 Override=External` on what a command writes into it, or the next upload removes it.
-`--changeset` makes the change in a ChangeSet, for review: a commit opens it on the Units the
+`--changeset` makes the change in a ChangeSet, for review: a write opens it on the Units the
 change selects, all of them or none -- a Unit is in one ChangeSet at a time -- and leaves it open,
-and a dry run refuses as the commit would.
+and a dry run refuses as the write would.
 
 A change made in a base, a Space whose Units have variants, is made the way ConfigHub promotes
 changes: in a ChangeSet in the base, which is then closed, and named by a ChangeOrder adopting
@@ -647,8 +647,9 @@ rather than adding a second copy.
 
 ## 8. Safety
 
-- **Dry run by default.** Every write previews its change and does nothing without `--commit`, and
-  a commit requires `--change-desc`, which is recorded on each revision.
+- **No write without a description.** Every write requires `--change-desc`, which is recorded on
+  each revision, and does nothing without it; `--dry-run` previews the change. A guardrail pack
+  with rules for Targets installs only with `--where-target`, which names the Targets to wire.
 - **Never past a gate.** No command bypasses an ApplyGate or a validation error, and no command
   releases a change.
 - **Advisory first.** Guardrails install as warnings; making one blocking is a separate, deliberate

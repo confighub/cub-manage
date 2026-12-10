@@ -5,7 +5,7 @@
       "id": 1,
       "name": "install-dry-run-then-commit",
       "prompt": "Set up NetworkPolicy guardrails so allow-all policies get flagged.",
-      "expected_output": "Runs preflight, previews `cub manage netpol guardrails install` (dry-run, shows the policy Space, Triggers, Filter, and spaces to wire), then installs with --commit. Notes Triggers are Warn=true (advisory). Does not bypass gates.",
+      "expected_output": "Runs preflight, previews `cub manage netpol guardrails install --dry-run` (shows the policy Space, Triggers, Filter, and spaces to wire), then installs by running it again without --dry-run. Notes Triggers are Warn=true (advisory). Does not bypass gates.",
       "files": []
     },
     {
@@ -19,7 +19,7 @@
       "id": 3,
       "name": "flag-uncovered",
       "prompt": "Flag the uncovered workloads so they show up as warnings.",
-      "expected_output": "Installs the pack if it is not installed (dry-run, then --commit), and explains that the netpol-ingress-coverage rule reads the NetworkPolicies on each workload's cluster and flags the workloads none selects as their Units change; checks with `cub manage guardrails status`.",
+      "expected_output": "Installs the pack if it is not installed (--dry-run first, then without it), and explains that the netpol-ingress-coverage rule reads the NetworkPolicies on each workload's cluster and flags the workloads none selects as their Units change; checks with `cub manage guardrails status`.",
       "files": []
     },
     {

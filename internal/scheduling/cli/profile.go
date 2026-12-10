@@ -59,7 +59,7 @@ var Library = profiles.Library{
 	FleetEdit: profiles.FleetEdit{
 		WhereData: workloadKindsWhereData,
 		Scope:     "pod-bearing workload kinds",
-		Example:   `fleet-edit --profile placement-gpu --environment prod --component ml --commit --change-desc "…"`,
+		Example:   `fleet-edit --profile placement-gpu --environment prod --component ml --change-desc "…"`,
 	},
 	Profiles: []profiles.Spec{
 		{

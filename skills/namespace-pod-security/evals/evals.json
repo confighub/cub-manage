@@ -5,7 +5,7 @@
       "id": 1,
       "name": "achievable-levels",
       "prompt": "What pod security level could each of our namespaces enforce?",
-      "expected_output": "Runs `cub manage preflight` then `cub manage namespace pod-security -o table` and reports each namespace's achievable level and status, naming the blockers for namespaces below restricted. Read-only.",
+      "expected_output": "Runs `cub manage preflight` then `cub manage namespace pod-security` and reports each namespace's achievable level and status, naming the blockers for namespaces below restricted. Read-only.",
       "files": []
     },
     {

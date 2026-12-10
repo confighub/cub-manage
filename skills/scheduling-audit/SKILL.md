@@ -1,6 +1,6 @@
 ---
 name: scheduling-audit
-description: 'Inventory and report the scheduling constraints of Kubernetes workloads stored in ConfigHub across a fleet with the cub manage scheduling CLI — where each workload is allowed to land (nodeSelector, tolerations, node affinity) and how its replicas spread (topology spread constraints, pod anti-affinity, and each cluster''s default spread constraints). Use for "where do our workloads schedule?", "which workloads pin to a node pool?", "what does workload X tolerate?", "which workloads are unconstrained?", "how do workload X''s replicas spread?", "which workloads rely on the cluster''s default spread?", "what default spread does cluster X apply?", "per-cluster placement counts". Not for scheduling anti-pattern findings (use scheduling-findings), placement fixes (use scheduling-place), spread fixes (use scheduling-spread), or live cluster state (use kubectl); analysis is over ConfigHub-managed Units only.'
+description: 'Where workloads may schedule (nodeSelector, tolerations, node affinity) and how their replicas spread, including each cluster''s default spread. Not for problems (scheduling-findings) or fixes (scheduling-place/spread).'
 phase: verify
 allowed-tools: Bash(cub manage scheduling --help) Bash(cub manage scheduling * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage scheduling snapshot) Bash(cub manage scheduling snapshot *) Bash(cub manage scheduling list) Bash(cub manage scheduling list *) Bash(cub manage scheduling placement) Bash(cub manage scheduling placement *) Bash(cub manage scheduling spread) Bash(cub manage scheduling spread *)
 ---
@@ -11,7 +11,7 @@ Report where the workloads ConfigHub holds are allowed to land — their nodeSel
 
 ## Why this matters
 
-Placement is "which nodes a pod may land on"; spread is "how its replicas are distributed over zones and nodes." `cub manage scheduling` loads a fleet snapshot of pod-bearing workloads and reports each one's placement and spread, so you can see at a glance which workloads pin to a node pool, which tolerate taints, and which are unconstrained (land anywhere). Clusters are ConfigHub Targets, named by Target slug, or `<space>/<slug>` where Targets in more than one Space share the slug; Units whose Space has no release Target are under `None`. Analysis is over **ConfigHub-managed Units only**. Output is JSON by default; add `-o table` for humans.
+Placement is "which nodes a pod may land on"; spread is "how its replicas are distributed over zones and nodes." `cub manage scheduling` loads a fleet snapshot of pod-bearing workloads and reports each one's placement and spread, so you can see at a glance which workloads pin to a node pool, which tolerate taints, and which are unconstrained (land anywhere). Clusters are ConfigHub Targets, named by Target slug, or `<space>/<slug>` where Targets in more than one Space share the slug; Units whose Space has no release Target are under `None`. Analysis is over **ConfigHub-managed Units only**. Output is a table; `-o json` gives JSON to parse.
 
 Note the distinction the report makes: **tolerations alone do not constrain placement** — they only permit scheduling onto tainted nodes. A workload is "constrained" only if it has a nodeSelector or a required node affinity.
 
@@ -43,10 +43,10 @@ A Deployment, ReplicaSet or StatefulSet with **no spread constraints of its own 
 
 ## The toolkit
 
-- `cub manage scheduling snapshot -o table` — per-cluster workload counts + how many set nodeSelector / tolerations / node affinity / topology spread / pod anti-affinity.
-- `cub manage scheduling placement -o table` — per-workload nodeSelector, tolerations, node affinity, and whether it's constrained (`--issues-only`, `--cluster`, `--namespace`).
-- `cub manage scheduling spread -o table` — per cluster, its distribution, zones and default spread constraints with their source; per workload, the spread that applies, its source (`explicit` | `cluster-default` | `none`), and its pod anti-affinity terms (`--issues-only` for workloads with no constraints of their own, `--cluster`, `--namespace`). A Target fact that cannot be parsed is reported, and the built-in defaults assumed.
-- `cub manage scheduling list -o table` — the workload explorer (`--kind`, `--cluster`, `--namespace`).
+- `cub manage scheduling snapshot` — per-cluster workload counts + how many set nodeSelector / tolerations / node affinity / topology spread / pod anti-affinity.
+- `cub manage scheduling placement` — per-workload nodeSelector, tolerations, node affinity, and whether it's constrained (`--issues-only`, `--cluster`, `--namespace`).
+- `cub manage scheduling spread` — per cluster, its distribution, zones and default spread constraints with their source; per workload, the spread that applies, its source (`explicit` | `cluster-default` | `none`), and its pod anti-affinity terms (`--issues-only` for workloads with no constraints of their own, `--cluster`, `--namespace`). A Target fact that cannot be parsed is reported, and the built-in defaults assumed.
+- `cub manage scheduling list` — the workload explorer (`--kind`, `--cluster`, `--namespace`).
 
 ### Scoping
 

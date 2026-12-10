@@ -68,7 +68,7 @@ selector is used to target backing pods; Links to namespaces, selector-less
 Services, or ambiguous multi-resource Units are skipped. Restrict with --space
 and --cluster.
 
-This is a dry run unless you pass --commit --change-desc "…".`,
+It writes with --change-desc "…"; --dry-run previews it.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			summary := "generate allow NetworkPolicies from ConfigHub Links"

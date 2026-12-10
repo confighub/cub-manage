@@ -1,6 +1,6 @@
 ---
 name: namespace-audit
-description: 'Inventory Kubernetes namespaces stored in ConfigHub across the fleet, using the cub manage namespace CLI — the Namespace objects and the workloads in each namespace, per cluster. Use for "what namespaces do we have?", "per-cluster namespace/workload counts", "list the namespaces in apptique", "which workloads run in namespace X?". Not for namespaces missing a Namespace object or colliding on a cluster (use namespace-findings), pod-security levels (use namespace-pod-security), NetworkPolicy coverage (use netpol-audit) or RBAC (use rbac-audit). Not for cross-variant consistency (use namespace-consistency) or live cluster state (use kubectl); analysis is over ConfigHub-managed Units only.'
+description: 'List the namespaces in ConfigHub and the workloads in each, per cluster. Not for problems (namespace-findings), pod security (namespace-pod-security) or cross-variant drift (namespace-consistency).'
 phase: verify
 allowed-tools: Bash(cub manage namespace --help) Bash(cub manage namespace * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage namespace snapshot) Bash(cub manage namespace snapshot *) Bash(cub manage namespace list) Bash(cub manage namespace list *)
 ---
@@ -13,7 +13,7 @@ NetworkPolicy coverage is **`cub manage netpol`**'s subject and RBAC is **`cub m
 
 ## Why this matters
 
-A runtime tenancy controller (Capsule, the retired HNC) governs one cluster; a per-resource validator sees one object. Neither can answer *what namespaces does the fleet have, and what runs in each?* — that is a property of the whole set of resources, joined across types, over the fleet's source of record. `cub manage namespace` loads a fleet snapshot (Namespaces + the workloads occupying them, joined with Space/Target metadata) and reasons over it. Clusters are ConfigHub Targets; Units whose Space has no release Target group under a single `None` cluster. Analysis is over **ConfigHub-managed Units only**. Output is JSON by default; add `-o table` for humans.
+A runtime tenancy controller (Capsule, the retired HNC) governs one cluster; a per-resource validator sees one object. Neither can answer *what namespaces does the fleet have, and what runs in each?* — that is a property of the whole set of resources, joined across types, over the fleet's source of record. `cub manage namespace` loads a fleet snapshot (Namespaces + the workloads occupying them, joined with Space/Target metadata) and reasons over it. Clusters are ConfigHub Targets; Units whose Space has no release Target group under a single `None` cluster. Analysis is over **ConfigHub-managed Units only**. Output is a table; `-o json` gives JSON to parse.
 
 ## When to use
 
@@ -40,7 +40,7 @@ A runtime tenancy controller (Capsule, the retired HNC) governs one cluster; a p
 Per-cluster counts of Namespace and workload, plus Units, gated, and unapplied. Canonical base/policy Spaces are excluded.
 
 ```bash
-cub manage namespace snapshot -o table
+cub manage namespace snapshot
 ```
 
 ### Explorer — `cub manage namespace list`
@@ -48,13 +48,13 @@ cub manage namespace snapshot -o table
 Every Namespace and the workloads occupying it, with its cluster, Space, and Unit.
 
 ```bash
-cub manage namespace list --kind Namespace -o table
+cub manage namespace list --kind Namespace
 cub manage namespace list --cluster prod-cluster --namespace apptique
 ```
 
 ### Scoping the fleet
 
-Scope server-side with a single Unit `--where` predicate — one Unit-level filter can reference Unit, Space, and Target metadata, so prefer it over post-filtering large JSON. Example: `--where "Unreleasable = false"` (the Units a Release delivers) or `--where "Space.Slug LIKE 'apptique-%'"`.
+Scope server-side with a single Unit `--where` predicate — one Unit-level filter can reference Unit, Space, and Target metadata, so prefer it over filtering a long report afterwards. Example: `--where "Unreleasable = false"` (the Units a Release delivers) or `--where "Space.Slug LIKE 'apptique-%'"`.
 
 For the standard Space labels, use `--component <slug>` (compiles to `Space.ComponentID = '<id>'`) and the shorthands `--environment`, `--region`, `--owner`, `--layer`, `--variant` (each compiles to `Space.Labels.<Key> = '<value>'`), AND-joined with any raw `--where`. ConfigHub `where` is flat AND-only — no parentheses, no `OR` (a parenthesized clause fails with `invalid attribute name`); express alternatives as separate runs.
 

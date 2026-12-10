@@ -1,15 +1,16 @@
 ---
 name: autoscale-rightsize
-description: 'Rightsize Kubernetes containers in ConfigHub from VerticalPodAutoscaler recommendations with the cub manage autoscale CLI: set each container''s cpu and memory requests (and limits, in proportion) to what its VPA recommends, as reviewed changes, across a fleet. The recommendations are read from ConfigHub, where k8sbot copies each VPA''s status; nothing reads a live cluster. Use for "rightsize our workloads", "apply the VPA recommendations", "we are over-provisioned in prod, cut the requests", "set requests from actual usage", "why is web requesting 2 cores?". Dry-run by default; requires --commit --change-desc. Not for adding a VPA to a workload (use autoscale-edit: ensure-vpa), fixed tiers or explicit values (use workload-harden / cub manage workload set-resources), or rolling out (use release-publish).'
+description: 'Set containers'' cpu and memory requests from their VPAs'' recommendations, which ConfigHub records from the clusters. Use for "rightsize", "apply the VPA recommendations", "we''re over-provisioned". Not for adding a VPA (autoscale-edit) or fixed sizes (workload-harden).'
 phase: act
 allowed-tools: Bash(cub manage autoscale --help) Bash(cub manage autoscale * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage autoscale list *) Bash(cub manage autoscale findings *) Bash(cub manage autoscale rightsize) Bash(cub manage autoscale rightsize *) Bash(cub manage autoscale cost) Bash(cub manage autoscale cost *) Bash(cub unit list *) Bash(cub unit data *)
 ---
 
 # autoscale-rightsize
 
-Set containers' requests from what their VerticalPodAutoscalers recommend — usage-based rightsizing, as data, dry-run by default.
+Set containers' requests from what their VerticalPodAutoscalers recommend — usage-based rightsizing, as data. `--dry-run` previews; a write needs `--change-desc`.
 
-- **`cub manage autoscale rightsize [--where …] [--cluster C] [--namespace N]`** — for each VPA with a recommendation, set the cpu and memory requests of its target's containers to the recommendation.
+- **`cub manage autoscale rightsize [--where …] [--cluster C] [--namespace N]`** — for each VPA with a recommendation, set the cpu and memory requests of its target's containers to the recommendation. With no scope it covers every cluster, each from its own VPAs, in one command.
+  - **Scope** with `--cluster` (a cluster's name, or the Space holding its Target), `--namespace`, and the label flags (`--environment`, `--region`, …) or `--where`, which select Spaces by their labels exactly as they are written: `cub space list` shows them. When a scope leaves out every VPA, the output lists the Spaces that declare them, with their labels and namespaces, so correct the scope from that rather than guessing.
   - `--use target` (default) or `--use upperBound` (more headroom).
   - `--resources cpu,memory` (default both) narrows what changes.
   - `--tolerance 10` (percent, the default) leaves a request close to the recommendation as it is, so small drifts do not each make a change.
@@ -36,7 +37,7 @@ If `rightsize` reports nothing to change and no VPAs, check step 3: `cub unit li
 
 ## When to use
 
-- "Rightsize prod." → `rightsize --environment prod` (preview), then `--commit --change-desc`.
+- "Rightsize prod." → `rightsize --environment <the Spaces' Environment label> --dry-run`, then the same with `--change-desc` instead of `--dry-run`.
 - "Apply the VPA recommendations for web, cpu only." → `rightsize --where "Space.Slug = 'web-prod'" --resources cpu`.
 - "Be conservative." → `--use upperBound`.
 - "Why does web request 2 cores?" → `rightsize` dry-run for its Space shows the recommendation next to the current request.
@@ -56,13 +57,13 @@ If `rightsize` reports nothing to change and no VPAs, check step 3: `cub unit li
 
 ## The loop
 
-1. **Preview** (dry-run — the default), scoped:
+1. **Preview**, scoped:
    ```bash
-   cub manage autoscale rightsize --environment prod -o table
+   cub manage autoscale rightsize --cluster prod-east --dry-run
    ```
-   The table shows each container's request and limit, before → after, and the Unit, marked `(guarded)` when it is a variant's. "Left as they are" lists what was skipped and why: within the tolerance, no recommendation yet, a container the configuration does not have (one injected on the cluster, such as a service-mesh proxy), or a VPA whose target is not in the configuration. "Held by guards" lists the requests a guard keeps as they are, and names the guard.
+   A table per cluster, namespace and Space shows each container's request and limit, before → after, and its Unit; the heading says when the new values are guarded because the Space is a variant. "Left as they are" lists what was skipped and why: within the tolerance, no recommendation yet, a container the configuration does not have (one injected on the cluster, such as a service-mesh proxy), or a VPA whose target is not in the configuration. "Held by guards" lists the requests a guard keeps as they are, and names the guard.
 2. **Review** the changes with the user. Look hard at large cuts to memory requests: memory is not compressible, and a request below what a container needs at its peak gets it evicted or OOM-killed under pressure. `--use upperBound` or `--resources cpu` are the cautious choices. Read the notes under the table and the **Runtime settings** section: a memory limit kept up for a JVM heap, and `GOMEMLIMIT`/`GOMAXPROCS` brought in step, or a `GOMAXPROCS` left as it is because it was chosen rather than following the limit. A resource "Left as it is" because an HPA or ScaledObject scales on its utilization is deliberate: see below.
-3. **Commit** with `--commit --change-desc` (summary + the user's request).
+3. **Write** by running it again with `--change-desc` (summary + the user's request) in place of `--dry-run`. It ends by counting the Units changed; the changes are the table above.
 4. **Verify**: running `rightsize` again reports 0 requests to change for that scope.
 5. **Roll out** separately — hand off to **release-publish**.
 
@@ -74,7 +75,7 @@ If `rightsize` reports nothing to change and no VPAs, check step 3: `cub unit li
 
 ## Tool boundary
 
-Allowed: `rightsize` (dry-run by default; `--commit` with `--change-desc`), the autoscale read commands, `cub unit list/data` to inspect observed Units. Not allowed: `kubectl`, bypassing gates, publishing a Release, editing observed Units (k8sbot owns them).
+Allowed: `rightsize` (`--dry-run` previews; a write needs `--change-desc`), the autoscale read commands, `cub unit list/data` to inspect observed Units. Not allowed: `kubectl`, bypassing gates, publishing a Release, editing observed Units (k8sbot owns them).
 
 ## References
 

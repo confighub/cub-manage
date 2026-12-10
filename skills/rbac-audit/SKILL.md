@@ -1,6 +1,6 @@
 ---
 name: rbac-audit
-description: 'Inventory and explore Kubernetes RBAC config stored in ConfigHub across the fleet, using the cub manage rbac CLI. Use for "what RBAC do we have?", "list every ClusterRoleBinding", "which clusters have RBAC and how much?", "show all Roles in the payments namespace", "audit our RBAC footprint", "how many service accounts per cluster?". Not for "who can do X" effective-access queries (use rbac-whocan) or hygiene/risk analysis (use rbac-findings); not for live cluster RBAC (use kubectl); not for ConfigHub-entity permissions (out of scope).'
+description: 'List the Roles, ClusterRoles, bindings and ServiceAccounts in ConfigHub, per cluster. Not for who-can questions (rbac-whocan) or risks (rbac-findings).'
 phase: verify
 allowed-tools: Bash(cub manage rbac --help) Bash(cub manage rbac * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage rbac snapshot) Bash(cub manage rbac snapshot *) Bash(cub manage rbac list) Bash(cub manage rbac list *)
 ---
@@ -11,7 +11,7 @@ Inventory and browse the Kubernetes RBAC config (Role, ClusterRole, RoleBinding,
 
 ## Why this matters
 
-ConfigHub stores RBAC as data, so the whole fleet's RBAC is queryable like a database instead of `kubectl get` against each cluster. `cub manage rbac` loads a fleet snapshot (every Kubernetes/YAML Unit's RBAC resources, joined with Space/Target metadata) and answers inventory questions over it. Clusters are ConfigHub Targets, named by Target slug, or `<space>/<slug>` where Targets in more than one Space share the slug; Units whose Space has no release Target are under `None`. Output is JSON by default for piping into `jq`; add `-o table` for humans.
+ConfigHub stores RBAC as data, so the whole fleet's RBAC is queryable like a database instead of `kubectl get` against each cluster. `cub manage rbac` loads a fleet snapshot (every Kubernetes/YAML Unit's RBAC resources, joined with Space/Target metadata) and answers inventory questions over it. Clusters are ConfigHub Targets, named by Target slug, or `<space>/<slug>` where Targets in more than one Space share the slug; Units whose Space has no release Target are under `None`. Output is a table; `-o json` gives JSON to parse.
 
 ## When to use
 
@@ -38,8 +38,8 @@ ConfigHub stores RBAC as data, so the whole fleet's RBAC is queryable like a dat
 Per-cluster counts of Roles / ClusterRoles / RoleBindings / ClusterRoleBindings / ServiceAccounts, plus Units, gated Units, and unapplied Units. Canonical base/policy Spaces are excluded.
 
 ```bash
-cub manage rbac snapshot                 # JSON
-cub manage rbac snapshot -o table        # human table + totals line
+cub manage rbac snapshot -o json         # JSON
+cub manage rbac snapshot                 # table + totals line
 ```
 
 ### Explorer — `cub manage rbac list`
@@ -47,9 +47,9 @@ cub manage rbac snapshot -o table        # human table + totals line
 Every RBAC resource across the fleet with its cluster, Space, and Unit. Canonical definitions are included and flagged.
 
 ```bash
-cub manage rbac list                                   # all resources, JSON
+cub manage rbac list                                   # all resources
 cub manage rbac list --kind ClusterRoleBinding         # one kind
-cub manage rbac list --cluster prod-use2-oci -o table  # one cluster
+cub manage rbac list --cluster prod-use2-oci           # one cluster
 cub manage rbac list --kind Role --namespace payments  # kind + namespace
 ```
 
@@ -63,20 +63,20 @@ Both commands scope the fleet server-side with a single ConfigHub Unit `--where`
 - `--where "Slug = 'rbac'"` — by Unit slug across the fleet.
 - `--component <slug>` (compiles to `Space.ComponentID = '<id>'`), and label shorthands over `Space.Labels.*`: `--environment`, `--region`, `--owner`, `--layer`, `--variant` (e.g. `--environment prod`).
 
-ConfigHub `where` is flat AND-only — no parentheses, no OR (a parenthesized clause fails with `invalid attribute name`); the shorthands AND onto any `--where`. Prefer scoping server-side with `--where` over post-filtering large JSON.
+ConfigHub `where` is flat AND-only — no parentheses, no OR (a parenthesized clause fails with `invalid attribute name`); the shorthands AND onto any `--where`. Prefer scoping server-side with `--where` over filtering a long report afterwards.
 
 > Base/template Units live in Spaces with no release Target, so they group under `None`.
 
 ## Working with output
 
-JSON is the default — pipe into `jq` for counts, grouping, and extraction. Examples:
+`-o json` gives JSON to pipe into `jq` for counts, grouping, and extraction. Examples:
 
 ```bash
 # Clusters sorted by binding count
-cub manage rbac snapshot | jq -r '.clusters | sort_by(-.roleBindings-.clusterRoleBindings)[] | "\(.cluster)\t\(.roleBindings+.clusterRoleBindings)"'
+cub manage rbac snapshot -o json | jq -r '.clusters | sort_by(-.roleBindings-.clusterRoleBindings)[] | "\(.cluster)\t\(.roleBindings+.clusterRoleBindings)"'
 
 # Every ClusterRoleBinding name on one cluster
-cub manage rbac list --kind ClusterRoleBinding --cluster prod-use2-oci | jq -r '.[].name'
+cub manage rbac list --kind ClusterRoleBinding --cluster prod-use2-oci -o json | jq -r '.[].name'
 ```
 
 ## Stop conditions

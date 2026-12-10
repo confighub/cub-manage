@@ -1,6 +1,6 @@
 ---
 name: namespace-enforce
-description: 'Install and inspect the namespace guardrail pack in ConfigHub with the cub manage namespace CLI — making Pod Security Standard findings enforced (advisory ValidationWarnings) instead of just reported. Use for "enforce our namespace standards", "warn on namespaces without pod-security", "warn on workloads that do not meet their namespace''s Pod Security level", "set up namespace guardrails", "which Units have namespace warnings?". Installs Warn=true Triggers in the namespace guardrail group; dry-run by default. Not for one-off checks (use namespace-findings) or fixing config (use namespace-backfill).'
+description: 'Install and check the namespace guardrail rules, which warn on missing pod-security labels and on workloads that do not meet their namespace''s level. Not for one-off checks (namespace-findings) or fixes (namespace-backfill).'
 phase: act
 allowed-tools: Bash(cub manage namespace --help) Bash(cub manage namespace * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage namespace findings *) Bash(cub manage namespace guardrails install *) Bash(cub manage guardrails status *) Bash(cub manage guardrails exception list *)
 ---
@@ -42,20 +42,20 @@ The **namespace-name invariant** (`metadata.namespace == normalizeName(Component
 
 ## The loop
 
-1. **Preview** the install (dry-run by default): it prints the policy Space, the group, the Triggers, and which Spaces it would wire (and which it would skip).
+1. **Preview** the install with `--dry-run`: it prints the policy Space, the group, the Triggers, and which Spaces it would wire (and which it would skip).
    ```bash
-   cub manage namespace guardrails install --where-space "Slug LIKE 'apptique-%'" -o table
+   cub manage namespace guardrails install --where-space "Slug LIKE 'apptique-%'" --dry-run
    ```
-2. **Install** the pack with `--commit`:
+2. **Install** the pack by running it without `--dry-run`:
    ```bash
-   cub manage namespace guardrails install --where-space "Slug LIKE 'apptique-%'" --commit
+   cub manage namespace guardrails install --where-space "Slug LIKE 'apptique-%'"
    ```
    Spaces with their own Triggers, a custom `WhereTrigger`, or a `TriggerFilterID` are skipped (not clobbered) and reported; wire those deliberately (see **triggers-and-applygates**). After wiring, existing Units are checked on their next mutation.
 3. **Inspect** what's flagged:
    ```bash
-   cub manage guardrails status -o table
+   cub manage guardrails status
    ```
-4. **Promote a rule to blocking** later (the manager never does this silently): `cub manage guardrails update <slug> --enforce --commit`.
+4. **Promote a rule to blocking** later (the manager never does this silently): `cub manage guardrails update <slug> --enforce`.
 
 ## Exceptions
 

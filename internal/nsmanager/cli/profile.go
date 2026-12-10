@@ -35,7 +35,7 @@ var Library = profiles.Library{
 	FleetEdit: profiles.FleetEdit{
 		WhereData: namespacedKinds,
 		Scope:     "Units with namespaced resources",
-		Example:   `fleet-edit --profile namespace-set --component shop --param namespace=shop --commit --change-desc "…"`,
+		Example:   `fleet-edit --profile namespace-set --component shop --param namespace=shop --change-desc "…"`,
 	},
 	Profiles: []profiles.Spec{
 		{

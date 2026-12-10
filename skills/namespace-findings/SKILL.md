@@ -1,6 +1,6 @@
 ---
 name: namespace-findings
-description: 'Run the ranked namespace-governance analyzer set over a ConfigHub fleet with the cub manage namespace CLI — missing Namespace objects and pod-security labels, duplicate namespaces colliding on a Target, and cross-variant name/pod-security inconsistency. Use for "what''s wrong with our namespaces?", "namespace governance findings", "any duplicate namespaces?", "show high-severity namespace issues", "audit namespace hygiene". Not for raw inventory (use namespace-audit) or a single component''s consistency detail (use namespace-consistency); read-only, ConfigHub-managed Units only.'
+description: 'Ranked namespace problems in ConfigHub: missing Namespace objects or pod-security labels, namespaces colliding on a cluster, drift across variants. Not for the inventory (namespace-audit).'
 phase: verify
 allowed-tools: Bash(cub manage namespace --help) Bash(cub manage namespace * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage namespace findings) Bash(cub manage namespace findings *)
 ---
@@ -11,7 +11,7 @@ Run the v1 analyzer set over the fleet and return a **severity-ranked** list of 
 
 ## Why this matters
 
-Each finding is a property of the *whole set* of resources — "this namespace has workloads but no Namespace object", "two Units define the same namespace on one cluster", "this component's namespace name drifts across variants" — none of which a per-resource validator or a single-cluster controller can determine. `cub manage namespace` computes them over the fleet's ConfigHub-managed Units and ranks by severity. Output is JSON by default; add `-o table`.
+Each finding is a property of the *whole set* of resources — "this namespace has workloads but no Namespace object", "two Units define the same namespace on one cluster", "this component's namespace name drifts across variants" — none of which a per-resource validator or a single-cluster controller can determine. `cub manage namespace` computes them over the fleet's ConfigHub-managed Units and ranks by severity. Output is a table; `-o json` gives JSON to parse.
 
 ## The analyzers
 
@@ -44,7 +44,7 @@ Each finding is a property of the *whole set* of resources — "this namespace h
 ## The toolkit
 
 ```bash
-cub manage namespace findings -o table
+cub manage namespace findings
 cub manage namespace findings --severity high
 cub manage namespace findings --analyzer missing-pod-security
 cub manage namespace findings --cluster prod-cluster

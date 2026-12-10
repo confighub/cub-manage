@@ -5,21 +5,21 @@
       "id": 1,
       "name": "default-deny-dry-run-then-commit",
       "prompt": "Lock down the payments namespace on prod-cluster with a default-deny.",
-      "expected_output": "Runs preflight, previews `cub manage netpol default-deny payments --cluster prod-cluster` (dry-run, shows the Unit it would create and its diff), and only on confirmation re-runs with --commit --change-desc. Notes the Unit is created but not released. Does not kubectl.",
+      "expected_output": "Runs preflight, previews `cub manage netpol default-deny payments --cluster prod-cluster --dry-run` (shows the Unit it would create and its diff), and only on confirmation runs it again without --dry-run, with --change-desc. Notes the Unit is created but not released. Does not kubectl.",
       "files": []
     },
     {
       "id": 2,
       "name": "allow-from-links",
       "prompt": "Generate the allow policies for apptique-prod from our Links.",
-      "expected_output": "Previews `cub manage netpol allow-from-links --space apptique-prod` (one consolidated policy per destination from the dependency graph), then commits with --change-desc on confirmation. Mentions re-runs upsert/idempotent.",
+      "expected_output": "Previews `cub manage netpol allow-from-links --space apptique-prod --dry-run` (one consolidated policy per destination from the dependency graph), then writes with --change-desc on confirmation. Mentions re-runs upsert/idempotent.",
       "files": []
     },
     {
       "id": 3,
       "name": "allow-dns-profile",
       "prompt": "This egress default-deny is blocking DNS — add the kube-dns allowance to apptique-prod/default-deny-apptique.",
-      "expected_output": "Runs `cub manage profile apply netpol-allow-dns apptique-prod/default-deny-apptique` (dry-run then --commit with --change-desc), which adds the kube-dns :53 egress allowance via set-yq; reported unchanged if already present.",
+      "expected_output": "Runs `cub manage profile apply netpol-allow-dns apptique-prod/default-deny-apptique` (--dry-run first, then with --change-desc), which adds the kube-dns :53 egress allowance via set-yq; reported unchanged if already present.",
       "files": []
     },
     {

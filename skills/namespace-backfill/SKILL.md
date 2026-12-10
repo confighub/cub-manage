@@ -1,6 +1,6 @@
 ---
 name: namespace-backfill
-description: 'Fix namespace gaps as config-as-data with the cub manage namespace CLI — set each namespace''s Pod Security Standard to the most restrictive level its workloads meet, on the Namespace and its workloads (pod-security set), and clone a base Space''s namespace policy Units, such as its Namespace, into an existing Space, re-homed with set-namespace (backfill). Use for "add pod-security labels to namespace X", "raise namespace X to restricted", "backfill the base namespace Units into apptique-prod", "fix the missing-pod-security or missing-namespace-object findings". Dry-run by default; requires --commit --change-desc. Not for read-only checks (use namespace-audit / namespace-findings) or enforcement Triggers (a later skill).'
+description: 'Fix namespace gaps: set a namespace''s Pod Security level from what its workloads meet, or copy a base Space''s namespace Units, such as its Namespace, into a Space. Not for checks (namespace-audit/findings).'
 phase: act
 allowed-tools: Bash(cub manage namespace --help) Bash(cub manage namespace * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage namespace findings *) Bash(cub manage namespace pod-security *) Bash(cub manage namespace backfill *)
 ---
@@ -16,7 +16,7 @@ Both **create/edit Units but do not publish them** — rolling out is a separate
 
 ## Why this matters
 
-A runtime tenancy controller injects policy objects into live namespaces; correcting the template doesn't reconcile what's already there, and ad-hoc `kubectl` fixes drift from the source of record. `cub manage namespace` fixes the **data**: `pod-security set` uses the hermetic, idempotent `set-label`, on the Namespace and on each workload's own metadata (never its pod template, so nothing restarts); `backfill` clones from a base Space (such as one the installer's `namespace-envelope` package created) via the bulk-clone API. Both are **dry-run by default** and require `--commit --change-desc`.
+A runtime tenancy controller injects policy objects into live namespaces; correcting the template doesn't reconcile what's already there, and ad-hoc `kubectl` fixes drift from the source of record. `cub manage namespace` fixes the **data**: `pod-security set` uses the hermetic, idempotent `set-label`, on the Namespace and on each workload's own metadata (never its pod template, so nothing restarts); `backfill` clones from a base Space (such as one the installer's `namespace-envelope` package created) via the bulk-clone API. Both write with `--change-desc`; `--dry-run` previews.
 
 ## When to use
 
@@ -44,11 +44,11 @@ A runtime tenancy controller injects policy objects into live namespaces; correc
    cub manage namespace backfill --space apptique-prod --from namespace-envelope --namespace apptique
    ```
    `pod-security set` selects namespaces with the fleet scope (`--where`, `--component`, the label shorthands) narrowed by `--cluster` / `--namespace` — the scope picks the Namespace Units to label, while each namespace is still judged by all of its workloads, wherever their Units are. It lists each selected namespace with the level it would apply (the ACHIEVABLE column of `cub manage namespace pod-security`), `keep <level>` where the Namespace's own label stays, or why it is skipped (cluster-owned, unchecked workloads, no workloads and no `--level`, or workloads below `--level`), then each Unit's diff. To raise a level, run `cub manage namespace pod-security` first, fix what blocks the next level (`cub manage workload harden`, for one), and re-run `pod-security` to confirm before applying. `backfill` reports the base Units it would clone, each checked by the server, in the shared write report (it cannot show `set-namespace`'s changes to clones that do not exist yet) — it **excludes the base's Namespace when the dest already has one** (cloning it would create a `duplicate-namespace` collision), so it adds only the members the destination lacks.
-3. **Commit** with `--commit --change-desc` (compose the description: summary, verbatim user prompt, condensed clarifications):
+3. **Write** by running it again with `--change-desc` in place of `--dry-run` (compose the description: summary, verbatim user prompt, condensed clarifications):
    ```bash
-   cub manage namespace pod-security set --where "Space.Slug = 'apptique-prod'" --commit \
+   cub manage namespace pod-security set --where "Space.Slug = 'apptique-prod'" \
      --change-desc "Apply the Pod Security Standard level the workloads meet. User prompt: ..."
-   cub manage namespace backfill --space apptique-prod --from namespace-envelope --namespace apptique --commit \
+   cub manage namespace backfill --space apptique-prod --from namespace-envelope --namespace apptique \
      --change-desc "Backfill the base namespace Units. User prompt: ..."
    ```
    Re-runs are idempotent (`pod-security set` no-ops; `backfill` clones with allow-exists).
@@ -63,7 +63,7 @@ A runtime tenancy controller injects policy objects into live namespaces; correc
 
 ## Tool boundary
 
-Allowed: `pod-security set`, `backfill` (dry-run by default; `--commit` passes `--change-desc`), and the read commands. Not allowed: bypassing gates, `kubectl` mutations, publishing a Release.
+Allowed: `pod-security set`, `backfill` (`--dry-run` previews; a write needs `--change-desc`), and the read commands. Not allowed: bypassing gates, `kubectl` mutations, publishing a Release.
 
 ## References
 

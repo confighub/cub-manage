@@ -1,6 +1,6 @@
 ---
 name: scheduling-guardrails
-description: 'Install and inspect the scheduling enforcement pack with the cub manage scheduling CLI — a common Space of Warn=true vet-cel Triggers (a controller that tolerates a taint must pin where it lands; a topology spread constraint must select the workload''s own Pods; minDomains only with whenUnsatisfiable DoNotSchedule), added to in-scope Spaces as the scheduling guardrail group. guardrails install (dry-run by default) and status (Units with ValidationWarnings/Gates). Use for "enforce that tolerations come with placement", "warn on workloads that tolerate a taint but pin nothing", "warn on spread constraints that miss their own Pods", "flag minDomains without DoNotSchedule", "which workloads are flagged?". Not for read-only findings (use scheduling-findings), fixing placement (use scheduling-place), or fixing spread (use scheduling-spread).'
+description: 'Install and check the scheduling guardrail rules (tolerations need placement, spreads must select their own Pods). Not for one-off findings (scheduling-findings) or fixes (scheduling-place/spread).'
 phase: act
 allowed-tools: Bash(cub manage scheduling --help) Bash(cub manage scheduling * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage scheduling guardrails) Bash(cub manage scheduling guardrails *) Bash(cub manage guardrails status *) Bash(cub manage guardrails exception list *)
 ---
@@ -9,7 +9,7 @@ allowed-tools: Bash(cub manage scheduling --help) Bash(cub manage scheduling * -
 
 Turn the scheduling anti-patterns a single Unit can answer into **enforcement** — an advisory ValidationWarning (promotable to a blocking ValidationError) that fires in the normal apply pipeline.
 
-- **`guardrails install`** — creates the `common` Space and `Warn=true` `vet-cel` Triggers labeled `Pack: scheduling`, then adds the `scheduling` group to each in-scope Space's `WhereTrigger`. **Dry-run by default**; re-run with `--commit`. The rules:
+- **`guardrails install`** — creates the `common` Space and `Warn=true` `vet-cel` Triggers labeled `Pack: scheduling`, then adds the `scheduling` group to each in-scope Space's `WhereTrigger`. `--dry-run` previews it. The rules:
   - `scheduling-toleration-needs-placement` — a controller that tolerates a taint must pin where it lands (nodeSelector or required node affinity).
   - `scheduling-spread-selects-own-pods` — a topology spread constraint must have a labelSelector that its own pod template's labels match, or its Pods never count toward the skew.
   - `scheduling-min-domains-needs-donotschedule` — `minDomains` only with `whenUnsatisfiable: DoNotSchedule`, which the API server otherwise rejects.
@@ -21,7 +21,7 @@ Each rule is a plain **per-resource `vet-cel`** check — a single Unit answers 
 
 ## When to use
 
-- "Enforce that tolerations come with real placement." → `guardrails install` (preview), then `--commit`.
+- "Enforce that tolerations come with real placement." → `guardrails install --dry-run`, then without `--dry-run`.
 - "Warn on workloads that tolerate a taint but pin nothing." → the installed `vet-cel` Trigger.
 - "Warn on spread constraints that miss their own Pods / minDomains without DoNotSchedule." → the same `guardrails install`.
 - "Which workloads are flagged?" → `cub manage guardrails status`.
@@ -40,9 +40,9 @@ Each rule is a plain **per-resource `vet-cel`** check — a single Unit answers 
 
 ## The loop
 
-1. **Preview** (dry-run — the default): `cub manage scheduling guardrails install -o table` — prints the Triggers, which Spaces it would wire, which are already wired, and which it skips (with the reason).
-2. **Install** with `--commit`: `cub manage scheduling guardrails install --commit`. The Triggers are `Warn=true` (advisory). Promote one to blocking with `cub manage guardrails update <rule> --enforce --commit`, e.g. `cub manage guardrails update scheduling-min-domains-needs-donotschedule --enforce --commit`.
-3. **Check** what's flagged: `cub manage guardrails status -o table`.
+1. **Preview** with `--dry-run`: `cub manage scheduling guardrails install --dry-run` — prints the Triggers, which Spaces it would wire, which are already wired, and which it skips (with the reason).
+2. **Install** by running it without `--dry-run`: `cub manage scheduling guardrails install`. The Triggers are `Warn=true` (advisory). Promote one to blocking with `cub manage guardrails update <rule> --enforce`, e.g. `cub manage guardrails update scheduling-min-domains-needs-donotschedule --enforce`.
+3. **Check** what's flagged: `cub manage guardrails status`.
 4. **Fix** flagged workloads via **scheduling-place** (placement) or **scheduling-spread** (`set-topology-spread`, which selects the workload's own Pods), then re-check.
 
 ## Exceptions
@@ -60,11 +60,11 @@ That rule's Trigger skips the resources carrying it; the other rules still check
 ## Stop conditions
 
 - A Space is skipped (its own Triggers, a custom WhereTrigger, or a TriggerFilterID) — report it; wiring it means adding the `scheduling` group to that Space's existing selection, not overwriting it.
-- The user wants a blocking gate now — install advisory first, verify, then `cub manage guardrails update <rule> --enforce --commit`.
+- The user wants a blocking gate now — install advisory first, verify, then `cub manage guardrails update <rule> --enforce`.
 
 ## Tool boundary
 
-Allowed: `guardrails install` (dry-run unless `--commit`), `status`. Not allowed: bypassing gates, `kubectl` mutations, publishing a Release. Fixing flagged workloads is **scheduling-place** / **scheduling-spread**.
+Allowed: `guardrails install` (`--dry-run` previews), `status`. Not allowed: bypassing gates, `kubectl` mutations, publishing a Release. Fixing flagged workloads is **scheduling-place** / **scheduling-spread**.
 
 ## References
 

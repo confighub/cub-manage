@@ -5,7 +5,7 @@
       "id": 1,
       "name": "placement-report",
       "prompt": "Where are our workloads allowed to schedule?",
-      "expected_output": "Runs `cub manage preflight` then `cub manage scheduling placement` (JSON or -o table) and reports each workload's nodeSelector / tolerations / node affinity and whether it is constrained. Read-only.",
+      "expected_output": "Runs `cub manage preflight` then `cub manage scheduling placement` (a table, or -o json) and reports each workload's nodeSelector / tolerations / node affinity and whether it is constrained. Read-only.",
       "files": []
     },
     {
@@ -26,7 +26,7 @@
       "id": 4,
       "name": "spread-report",
       "prompt": "Do our multi-replica workloads spread across nodes, or do they rely on the cluster default?",
-      "expected_output": "Runs `cub manage scheduling spread` (JSON or -o table) and reports each workload's spread source (explicit / cluster-default / none) and pod anti-affinity terms, plus each cluster's default spread and its defaultSource (target-fact / managed-distribution / assumed). Read-only.",
+      "expected_output": "Runs `cub manage scheduling spread` (a table, or -o json) and reports each workload's spread source (explicit / cluster-default / none) and pod anti-affinity terms, plus each cluster's default spread and its defaultSource (target-fact / managed-distribution / assumed). Read-only.",
       "files": []
     },
     {

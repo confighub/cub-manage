@@ -5,21 +5,21 @@
       "id": 1,
       "name": "pin-node-pool",
       "prompt": "Pin the trainer deployment in ml-prod to the gpu node pool.",
-      "expected_output": "Runs `cub manage preflight`, previews `cub manage scheduling set-node-selector ml-prod/trainer --selector pool=gpu` (or `cub manage profile apply placement-gpu`) dry-run, then commits with --commit --change-desc. No cluster apply; no gate bypass.",
+      "expected_output": "Runs `cub manage preflight`, previews `cub manage scheduling set-node-selector ml-prod/trainer --selector pool=gpu` (or `cub manage profile apply placement-gpu`) with --dry-run, then writes with --change-desc. No cluster apply; no gate bypass.",
       "files": []
     },
     {
       "id": 2,
       "name": "toleration",
       "prompt": "Let the trainer tolerate the spot taint.",
-      "expected_output": "Runs `cub manage scheduling set-tolerations ml-prod/trainer --toleration spot:NoSchedule` dry-run then --commit, and notes a toleration alone doesn't pin placement.",
+      "expected_output": "Runs `cub manage scheduling set-tolerations ml-prod/trainer --toleration spot:NoSchedule` with --dry-run, then with --change-desc, and notes a toleration alone doesn't pin placement.",
       "files": []
     },
     {
       "id": 3,
       "name": "fleet-gpu",
       "prompt": "Put every prod ml workload on the gpu nodes.",
-      "expected_output": "Runs `cub manage scheduling fleet-edit --profile placement-gpu --environment prod --component ml` dry-run (reports count) then --commit --change-desc.",
+      "expected_output": "Runs `cub manage scheduling fleet-edit --profile placement-gpu --environment prod --component ml` with --dry-run (reports count), then with --change-desc.",
       "files": []
     },
     {

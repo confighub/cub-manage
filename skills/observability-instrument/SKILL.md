@@ -1,13 +1,13 @@
 ---
 name: observability-instrument
-description: 'Instrument Kubernetes workloads for observability as config-as-data with the cub manage observability CLI — author a Prometheus ServiceMonitor for a Service (ensure-servicemonitor), inject an OpenTelemetry/telemetry sidecar container (inject-sidecar via set-path), one workload or across a selector via profiles. Use for "add a ServiceMonitor for the checkout service", "scrape this service", "inject an otel sidecar into web", "add the otel collector to every prod workload", "roll instrumentation downstream". Dry-run by default; requires --commit --change-desc. Not for read-only checks (use observability-audit / observability-findings), enforcement Triggers (use observability-guardrails), or publishing a Release.'
+description: 'Add a ServiceMonitor for a Service, or inject a telemetry sidecar such as an OpenTelemetry collector, into one workload or many. Not for checks (observability-audit/findings).'
 phase: act
 allowed-tools: Bash(cub manage observability --help) Bash(cub manage observability * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage observability coverage *) Bash(cub manage observability sidecars *) Bash(cub manage observability findings *) Bash(cub manage observability ensure-servicemonitor *) Bash(cub manage observability inject-sidecar *) Bash(cub manage profile) Bash(cub manage profile *) Bash(cub manage observability fleet-edit *)
 ---
 
 # observability-instrument
 
-Instrument workloads — as data, dry-run by default. One workload, or across a selector via a profile.
+Instrument workloads — as data; `--dry-run` previews. One workload, or across a selector via a profile.
 
 - **`ensure-servicemonitor <space>/<service-unit>`** — make a ServiceMonitor Unit, `<service>-sm`, whose selector is derived from the Service's labels (fixes uncovered metrics Services); creates it, or brings an existing one up to date.
 - **`inject-sidecar <space>/<unit> --image <img>`** — inject/replace an otel-collector sidecar via `set-path` (find-or-append the container by name).
@@ -18,7 +18,7 @@ All **edit/create Units but do not release them** — rolling out is a separate 
 
 ## Why this matters
 
-ServiceMonitor coverage is a cross-Unit property, and a sidecar must be find-or-appended into a pod template by name — `cub manage observability` does both as data: `ensure-servicemonitor` makes a Unit derived from the Service (idempotent); `inject-sidecar` uses `set-path`'s associative find-or-append so a re-run replaces rather than duplicates. Everything is **dry-run by default** and requires `--commit --change-desc`; ValidationErrors are never bypassed.
+ServiceMonitor coverage is a cross-Unit property, and a sidecar must be find-or-appended into a pod template by name — `cub manage observability` does both as data: `ensure-servicemonitor` makes a Unit derived from the Service (idempotent); `inject-sidecar` uses `set-path`'s associative find-or-append so a re-run replaces rather than duplicates. A write needs `--change-desc`, and `--dry-run` previews it; ValidationErrors are never bypassed.
 
 ## When to use
 
@@ -46,7 +46,7 @@ ServiceMonitor coverage is a cross-Unit property, and a sidecar must be find-or-
    cub manage observability ensure-servicemonitor apptique-dev/frontend
    cub manage observability inject-sidecar apptique-dev/frontend --image otel/opentelemetry-collector:0.100
    ```
-3. **Commit** with `--commit --change-desc` (summary + verbatim user prompt).
+3. **Write** by running it again with `--change-desc` in place of `--dry-run` (summary + verbatim user prompt).
 4. **Verify**: `cub manage observability coverage --namespace <ns>` / `sidecars --namespace <ns>`.
 5. **Roll out** is a separate step — hand off to `release-publish`.
 
@@ -58,7 +58,7 @@ ServiceMonitor coverage is a cross-Unit property, and a sidecar must be find-or-
 
 ## Tool boundary
 
-Allowed: `ensure-servicemonitor`, `inject-sidecar`, `cub manage profile`, `fleet-edit` (dry-run by default; `--commit` passes `--change-desc`), and the read commands. Not allowed: bypassing gates, `kubectl` mutations, publishing a Release.
+Allowed: `ensure-servicemonitor`, `inject-sidecar`, `cub manage profile`, `fleet-edit` (`--dry-run` previews; a write needs `--change-desc`), and the read commands. Not allowed: bypassing gates, `kubectl` mutations, publishing a Release.
 
 ## References
 

@@ -1,6 +1,6 @@
 ---
 name: workload-audit
-description: 'Inventory Kubernetes workloads stored in ConfigHub across the fleet and score their production-readiness (security context, resources/limits, probes, operational hygiene) with the cub manage workload CLI. Use for "what workloads do we have?", "which workloads run as root / have no limits / no probes?", "what is the readiness of workload X?", "per-cluster workload counts", "score the dev workloads". Not for PodDisruptionBudget coverage / anti-affinity (use workload-availability), ranked findings (use workload-findings), fixes (use workload-harden), or live cluster state (use kubectl); analysis is over ConfigHub-managed Units only.'
+description: 'List workloads in ConfigHub and score their readiness: security context, resources and limits, probes. Not for PDB coverage (workload-availability), ranked findings (workload-findings) or fixes (workload-harden).'
 phase: verify
 allowed-tools: Bash(cub manage workload --help) Bash(cub manage workload * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage workload snapshot) Bash(cub manage workload snapshot *) Bash(cub manage workload list) Bash(cub manage workload list *) Bash(cub manage workload readiness) Bash(cub manage workload readiness *)
 ---
@@ -11,7 +11,7 @@ Inventory the workloads ConfigHub holds across the fleet and report a **per-work
 
 ## Why this matters
 
-Per-object validators (kube-score, kube-linter) score one object, and — wired as a per-Unit ConfigHub Trigger under one-resource-per-Unit — see only a lone workload Unit. `cub manage workload` loads a fleet snapshot (workloads + PodDisruptionBudgets, joined with Space/Target metadata) and scores every workload, so you get a fleet-wide scorecard, not a one-object check. Clusters are ConfigHub Targets, named by Target slug, or `<space>/<slug>` where Targets in more than one Space share the slug; Units whose Space has no release Target are under `None`. Analysis is over **ConfigHub-managed Units only**. Output is JSON by default; add `-o table` for humans.
+Per-object validators (kube-score, kube-linter) score one object, and — wired as a per-Unit ConfigHub Trigger under one-resource-per-Unit — see only a lone workload Unit. `cub manage workload` loads a fleet snapshot (workloads + PodDisruptionBudgets, joined with Space/Target metadata) and scores every workload, so you get a fleet-wide scorecard, not a one-object check. Clusters are ConfigHub Targets, named by Target slug, or `<space>/<slug>` where Targets in more than one Space share the slug; Units whose Space has no release Target are under `None`. Analysis is over **ConfigHub-managed Units only**. Output is a table; `-o json` gives JSON to parse.
 
 ## When to use
 
@@ -39,7 +39,7 @@ Per-object validators (kube-score, kube-linter) score one object, and — wired 
 Per-cluster counts of workloads and PodDisruptionBudgets, plus Units, gated, and unapplied. Canonical base/policy Spaces are excluded.
 
 ```bash
-cub manage workload snapshot -o table
+cub manage workload snapshot
 ```
 
 ### Readiness scorecard — `cub manage workload readiness`
@@ -47,8 +47,8 @@ cub manage workload snapshot -o table
 Per workload: security / resources / probes / hygiene → pass / warn / fail, with the worst as the overall. In table mode, warn+fail workloads list their specific issues.
 
 ```bash
-cub manage workload readiness -o table
-cub manage workload readiness --issues-only -o table          # just the problems
+cub manage workload readiness
+cub manage workload readiness --issues-only          # just the problems
 cub manage workload readiness --dimension security --cluster prod-cluster
 ```
 
@@ -57,7 +57,7 @@ cub manage workload readiness --dimension security --cluster prod-cluster
 Every workload and PDB with its cluster, Space, and Unit.
 
 ```bash
-cub manage workload list --kind Deployment -o table
+cub manage workload list --kind Deployment
 cub manage workload list --cluster dev-cluster --namespace apptique
 ```
 

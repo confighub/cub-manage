@@ -5,14 +5,14 @@
       "id": 1,
       "name": "install-plan-then-commit",
       "prompt": "Set up RBAC guardrails across our fleet.",
-      "expected_output": "Runs cub manage preflight, then `cub manage rbac guardrails install` as a DRY RUN first (showing the policy space, filter, spaces to wire, already-wired, and skipped-with-reason), reviews it, then applies with `cub manage rbac guardrails install --commit`. Notes the triggers are Warn=true (advisory). Does not promote to blocking on its own.",
+      "expected_output": "Runs cub manage preflight, then `cub manage rbac guardrails install --dry-run` first (showing the policy space, filter, spaces to wire, already-wired, and skipped-with-reason), reviews it, then applies with `cub manage rbac guardrails install`. Notes the triggers are Warn=true (advisory). Does not promote to blocking on its own.",
       "files": []
     },
     {
       "id": 2,
       "name": "scoped-install-prod",
       "prompt": "Install the guardrails only on our prod spaces.",
-      "expected_output": "Uses `cub manage rbac guardrails install --where-space \"Labels.Environment = 'prod'\"` for the dry-run and the --commit, scoping with --where-space rather than wiring the whole fleet.",
+      "expected_output": "Uses `cub manage rbac guardrails install --where-space \"Labels.Environment = 'prod'\"` for the --dry-run preview and the install, scoping with --where-space rather than wiring the whole fleet.",
       "files": []
     },
     {
@@ -26,7 +26,7 @@
       "id": 4,
       "name": "promote-to-blocking-routes-to-cub",
       "prompt": "Make the no-wildcards guardrail actually block deploys, not just warn.",
-      "expected_output": "Explains that promoting a guardrail to blocking is `cub manage guardrails update rbac-no-wildcards --policy-space <policy-space> --enforce --commit` and that it is a deliberate action by the user, rather than attempting it through cub manage rbac. May confirm current state with guardrails status first.",
+      "expected_output": "Explains that promoting a guardrail to blocking is `cub manage guardrails update rbac-no-wildcards --policy-space <policy-space> --enforce` and that it is a deliberate action by the user, rather than attempting it through cub manage rbac. May confirm current state with guardrails status first.",
       "files": []
     },
     {

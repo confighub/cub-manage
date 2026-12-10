@@ -5,21 +5,21 @@
       "id": 1,
       "name": "set-hpa-dry-run",
       "prompt": "Raise web's HPA to 3-20 replicas with a 60% cpu target in web-prod.",
-      "expected_output": "Runs `cub manage preflight`, previews `cub manage autoscale set-hpa web-prod/web --min 3 --max 20 --cpu 60` (dry-run), and only writes with `--commit --change-desc` after showing the preview.",
+      "expected_output": "Runs `cub manage preflight`, previews `cub manage autoscale set-hpa web-prod/web --min 3 --max 20 --cpu 60 --dry-run`, and only writes, without `--dry-run` and with `--change-desc`, after showing the preview.",
       "files": []
     },
     {
       "id": 2,
       "name": "convert-keda",
       "prompt": "Convert the web HPA in web-prod to a KEDA ScaledObject.",
-      "expected_output": "Previews `cub manage autoscale convert-keda web-prod/web` (dry-run shows the diff: the HPA deleted, the ScaledObject added), then commits with `--commit --change-desc`. Notes it edits the Unit, not the cluster, and KEDA must be installed to apply.",
+      "expected_output": "Previews `cub manage autoscale convert-keda web-prod/web --dry-run` (the diff: the HPA deleted, the ScaledObject added), then writes with `--change-desc`. Notes it edits the Unit, not the cluster, and KEDA must be installed to apply.",
       "files": []
     },
     {
       "id": 3,
       "name": "fleet-edit",
       "prompt": "Make every prod HPA scale out earlier.",
-      "expected_output": "Ensures the profile library exists, then dry-runs `cub manage autoscale fleet-edit --profile hpa-conservative --environment prod` to show the blast radius before committing.",
+      "expected_output": "Ensures the profile library exists, then previews `cub manage autoscale fleet-edit --profile hpa-conservative --environment prod --dry-run` to show the blast radius before writing with `--change-desc`.",
       "files": []
     },
     {

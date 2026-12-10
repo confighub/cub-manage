@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/confighub/sdk/core/cubapi"
 )
@@ -75,6 +76,56 @@ func ClusterNames(ctx context.Context, c *cubapi.Client, targetIDs []string) (ma
 		names[id] = clusterName(t.slug, t.space, len(spacesOf[t.slug]) > 1)
 	}
 	return names, nil
+}
+
+// ResolveCluster turns what a --cluster flag was given into the name a fleet snapshot gives the
+// cluster: that name itself; or the Space a cluster's Target is in, which is the cluster's own
+// Space when cub cluster made it, and so how people and agents first name it. A name that matches
+// nothing is an error listing the clusters there are, where a filter matching nothing would
+// report nothing and leave the caller to guess why.
+func ResolveCluster(ctx context.Context, c *cubapi.Client, name string) (string, error) {
+	if name == "" || name == cubapi.ClusterNone {
+		return name, nil
+	}
+	listed, err := cubapi.ListTargets(ctx, c, cubapi.Where{}, cubapi.ListOpts{Select: "TargetID,SpaceID,SpaceSlug,Slug"})
+	if err != nil {
+		return "", fmt.Errorf("list Targets to resolve --cluster %s: %w", name, err)
+	}
+	spacesOf := map[string]map[string]bool{} // slug -> Space IDs
+	for _, et := range listed {
+		if t := et.Target; t != nil {
+			if spacesOf[t.Slug] == nil {
+				spacesOf[t.Slug] = map[string]bool{}
+			}
+			spacesOf[t.Slug][t.SpaceID.String()] = true
+		}
+	}
+	var names []string
+	inSpace := map[string][]string{}
+	for _, et := range listed {
+		t := et.Target
+		if t == nil {
+			continue
+		}
+		n := clusterName(t.Slug, t.SpaceSlug, len(spacesOf[t.Slug]) > 1)
+		if n == name {
+			return name, nil
+		}
+		names = append(names, n)
+		inSpace[t.SpaceSlug] = append(inSpace[t.SpaceSlug], n)
+	}
+	switch ns := inSpace[name]; len(ns) {
+	case 1:
+		return ns[0], nil
+	case 0:
+	default:
+		slices.Sort(ns)
+		return "", fmt.Errorf("--cluster %s: Space %s has %d Targets, %s: name one", name, name, len(ns), strings.Join(ns, ", "))
+	}
+	slices.Sort(names)
+	names = slices.Compact(names)
+	return "", fmt.Errorf("--cluster %s: no cluster has that name, and no Space has a Target; the clusters are %s, or %s for Units whose Space has no release Target",
+		name, strings.Join(names, ", "), cubapi.ClusterNone)
 }
 
 // clusterName is a Target's cluster name, qualified with its Space when other

@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	autoscale "github.com/confighub/cub-manage/internal/autoscale/cli"
+	"github.com/confighub/cub-manage/internal/cub"
 	netpol "github.com/confighub/cub-manage/internal/netpol/cli"
 	namespace "github.com/confighub/cub-manage/internal/nsmanager/cli"
 	observability "github.com/confighub/cub-manage/internal/observability/cli"
@@ -68,5 +69,25 @@ and 'preflight' to check.`,
 	}
 	root.SetHelpCommandGroupID("tool")
 	root.SetCompletionCommandGroupID("tool")
+	root.PersistentPreRunE = resolveClusterFlag
 	return root
+}
+
+// resolveClusterFlag resolves a command's --cluster before it runs, so that every command accepts
+// a cluster by the Space holding its Target as well as by its name, and refuses one that names
+// nothing rather than reporting an empty fleet.
+func resolveClusterFlag(cmd *cobra.Command, _ []string) error {
+	f := cmd.Flags().Lookup("cluster")
+	if f == nil || !f.Changed {
+		return nil
+	}
+	client, err := cub.Preflight(cmd.Context())
+	if err != nil {
+		return err
+	}
+	name, err := cub.ResolveCluster(cmd.Context(), client, f.Value.String())
+	if err != nil {
+		return err
+	}
+	return f.Value.Set(name)
 }

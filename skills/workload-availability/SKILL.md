@@ -1,6 +1,6 @@
 ---
 name: workload-availability
-description: 'Report the disruption-survival posture of multi-replica Kubernetes workloads across a ConfigHub fleet with the cub manage workload CLI — PodDisruptionBudget coverage (does a matching PDB exist in some other Unit?), the minAvailable>=replicas / maxUnavailable:0 eviction-lock footgun, and pod anti-affinity / topology spread presence. Use for "which multi-replica workloads have no PDB?", "is workload X covered by a PodDisruptionBudget?", "which workloads could lose every replica to one node/zone failure?", "does this workload have anti-affinity?". Not for security/resources/probes scoring (use workload-audit), ranked findings (use workload-findings), the spread each workload gets or its cluster''s default spread (use scheduling-audit), PDB fixes (use workload-harden), or spread fixes (use scheduling-spread); analysis is over ConfigHub-managed Units only.'
+description: 'Which multi-replica workloads lack a PodDisruptionBudget, have one that blocks every eviction, or have no anti-affinity or spread. Not for readiness scoring (workload-audit) or fixes (workload-harden, scheduling-spread).'
 phase: verify
 allowed-tools: Bash(cub manage workload --help) Bash(cub manage workload * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage workload availability) Bash(cub manage workload availability *) Bash(cub manage workload snapshot) Bash(cub manage workload snapshot *)
 ---
@@ -40,8 +40,8 @@ Report which multi-replica workloads can survive a voluntary disruption (a node 
 Per multi-replica workload: replicas, matching PDB (or MISSING), whether the PDB blocks all evictions, and whether it declares spread of its own (SPREAD = no means it relies on its cluster's default spread, which `cub manage scheduling spread` reports). Single-replica workloads and DaemonSet / Job / CronJob / Pod are out of scope (a PDB gains a single instance nothing).
 
 ```bash
-cub manage workload availability -o table
-cub manage workload availability --issues-only -o table         # just the gaps
+cub manage workload availability
+cub manage workload availability --issues-only         # just the gaps
 cub manage workload availability --cluster prod-cluster --namespace checkout
 ```
 
