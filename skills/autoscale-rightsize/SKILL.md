@@ -19,6 +19,7 @@ Set containers' requests from what their VerticalPodAutoscalers recommend — us
   - **Each change is priced**: SAVING/MONTH is the request's difference × the workload's minimum replicas × its region's rates (as `cost` prices, from the Space's `Region` label; `--rates`, `--provider`), and the summary totals it. A resource left for an autoscaler says what sizing it would have saved. Report savings as estimates of reserved capacity, not the bill.
   - **Runtimes told their own size** are read from each container's env and command line, since they do not follow the limits. A JVM with `-Xmx` or `-XX:MaxHeapSize` (in `JAVA_TOOL_OPTIONS`, `JDK_JAVA_OPTIONS`, `JAVA_OPTS` or the command line) keeps a memory limit its heap is at most 75% of, because usage at normal load says nothing of how far the heap grows; the heap itself is reported, not changed (it suggests `-XX:MaxRAMPercentage=75`). `GOMEMLIMIT` keeps its ratio to the memory limit (90% if it had none), and a `GOMAXPROCS` that was the CPU limit rounded up stays so; both are rewritten in the same Revision. A variable set from a ConfigMap or Secret is not seen.
 - Each workload Unit's changes are **one Revision**. In a Unit with an upstream (a variant's), the new values are guarded `Override=Upstream`, so a later promotion from the base does not overwrite them — the base's change to those fields is reported as a withheld conflict instead. `--guard` records other reasons.
+- A request **held by a guard** the change is not cleared for (any key but `Override`, such as `Owner=SRE`, which records that another team sizes the workload) is not written. It is listed under "Held by guards" with the guard, on the dry run as on the commit, and its saving is not counted.
 
 It edits Units but does not publish them — rolling out is `cub release publish <space>`.
 
@@ -59,7 +60,7 @@ If `rightsize` reports nothing to change and no VPAs, check step 3: `cub unit li
    ```bash
    cub manage autoscale rightsize --environment prod -o table
    ```
-   The table shows each container's request and limit, before → after, and the Unit, marked `(guarded)` when it is a variant's. "Left as they are" lists what was skipped and why: within the tolerance, no recommendation yet, a container the configuration does not have (one injected on the cluster, such as a service-mesh proxy), or a VPA whose target is not in the configuration.
+   The table shows each container's request and limit, before → after, and the Unit, marked `(guarded)` when it is a variant's. "Left as they are" lists what was skipped and why: within the tolerance, no recommendation yet, a container the configuration does not have (one injected on the cluster, such as a service-mesh proxy), or a VPA whose target is not in the configuration. "Held by guards" lists the requests a guard keeps as they are, and names the guard.
 2. **Review** the changes with the user. Look hard at large cuts to memory requests: memory is not compressible, and a request below what a container needs at its peak gets it evicted or OOM-killed under pressure. `--use upperBound` or `--resources cpu` are the cautious choices. Read the notes under the table and the **Runtime settings** section: a memory limit kept up for a JVM heap, and `GOMEMLIMIT`/`GOMAXPROCS` brought in step, or a `GOMAXPROCS` left as it is because it was chosen rather than following the limit. A resource "Left as it is" because an HPA or ScaledObject scales on its utilization is deliberate: see below.
 3. **Commit** with `--commit --change-desc` (summary + the user's request).
 4. **Verify**: running `rightsize` again reports 0 requests to change for that scope.
@@ -68,6 +69,7 @@ If `rightsize` reports nothing to change and no VPAs, check step 3: `cub unit li
 ## Stop conditions
 
 - A ValidationError attaches (a validating Trigger failed). **Do not bypass** — fix the data or the rule.
+- A request is **held by a guard**. The guard is a recorded reason the value is what it is, so leave it: do not rerun with the `--clearance` the output suggests. Report it to the user with the guard, and who to ask (the guard's value, or the change description of the Revision that set it, says why).
 - A VPA's update mode is not `Off` and an HPA scales the same workload on cpu or memory (`findings` reports `vpa-hpa-conflict`): fix that first with `set-vpa --mode Off`.
 
 ## Tool boundary
