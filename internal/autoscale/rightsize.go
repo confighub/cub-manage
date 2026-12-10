@@ -80,11 +80,26 @@ type SizeOptions struct {
 	// Tolerance is the fraction a request may differ from the recommendation
 	// and be left as it is, so that small drifts do not each make a change.
 	Tolerance float64
-	// LimitFactor, when above zero, sets each limit to the new request times it.
-	// At zero a limit keeps its ratio to the request, as the VPA itself does, and
-	// a container with no limit is given none.
+	// Limits is how the limits follow the new requests: LimitsKeep (the default,
+	// when empty), LimitsRatio or LimitsFactor. A container with no limit is
+	// given none, whichever it is.
+	Limits string
+	// LimitFactor, for LimitsFactor, sets each limit to the new request times it.
 	LimitFactor float64
 }
+
+// How limits follow the new requests.
+const (
+	// LimitsKeep leaves each limit as it is: rightsizing lowers what a container
+	// reserves, which its requests decide, and a lower limit buys nothing but OOM
+	// kills and throttling. A limit below the new request, or below what a JVM's
+	// heap needs, is raised to it.
+	LimitsKeep = "keep"
+	// LimitsRatio keeps each limit's ratio to its request, as the VPA itself does.
+	LimitsRatio = "ratio"
+	// LimitsFactor sets each limit to the request times LimitFactor.
+	LimitsFactor = "factor"
+)
 
 // ResourceChange is a new request, and limit, for one resource of a container.
 type ResourceChange struct {
@@ -142,16 +157,40 @@ func Size(c Container, rec Recommendation, opts SizeOptions) (changes []Resource
 			continue
 		}
 		ch := ResourceChange{Container: c.Name, Resource: r, OldRequest: oldReqStr, NewRequest: format(r, newReq), OldLimit: oldLimStr}
-		switch {
-		case opts.LimitFactor > 0:
+		switch opts.Limits {
+		case LimitsFactor:
 			ch.NewLimit = format(r, scaled(r, scalar(r, newReq)*opts.LimitFactor))
-		case oldLim != nil && oldReq != nil && scalar(r, *oldReq) > 0:
-			ratio := scalar(r, *oldLim) / scalar(r, *oldReq)
-			ch.NewLimit = format(r, scaled(r, scalar(r, newReq)*ratio))
+		case LimitsRatio:
+			if oldLim != nil && oldReq != nil && scalar(r, *oldReq) > 0 {
+				ratio := scalar(r, *oldLim) / scalar(r, *oldReq)
+				ch.NewLimit = format(r, scaled(r, scalar(r, newReq)*ratio))
+			}
+		default:
+			// The limit stays, unless the new request is above it.
+			if oldLim != nil && scalar(r, newReq) > scalar(r, *oldLim) {
+				ch.NewLimit = format(r, newReq)
+				ch.Note = fmt.Sprintf("limit raised to %s, the new request", ch.NewLimit)
+			}
 		}
-		if heap := javaHeapOf(c); r == "memory" && ch.NewLimit != "" && heap != nil {
+		// A memory limit is not lowered below the VPA's upper bound: memory is not
+		// compressible, and the upper bound is how much the recommender thinks the
+		// container may need.
+		if ub, ok := rec.UpperBound[r]; ok && r == "memory" && ch.NewLimit != "" && oldLim != nil {
+			if q, err := roundUp(r, ub); err == nil {
+				floor := math.Min(scalar(r, q), scalar(r, *oldLim))
+				if scalar(r, parseFormatted(r, ch.NewLimit)) < floor {
+					ch.NewLimit = format(r, scaled(r, floor))
+					ch.Note = fmt.Sprintf("limit kept at %s, the VPA's upper bound or the old limit, whichever is lower", ch.NewLimit)
+				}
+			}
+		}
+		if heap := javaHeapOf(c); r == "memory" && heap != nil && (ch.NewLimit != "" || oldLim != nil) {
+			limit := ch.NewLimit
+			if limit == "" {
+				limit = oldLimStr
+			}
 			floor := parseFormatted(r, format(r, scaled(r, JavaMemoryFloor(heap.Value))))
-			if scalar(r, parseFormatted(r, ch.NewLimit)) < scalar(r, floor) {
+			if scalar(r, parseFormatted(r, limit)) < scalar(r, floor) {
 				ch.NewLimit = format(r, floor)
 				ch.Note = fmt.Sprintf("limit kept at %s, so the JVM's %s heap (%s) is at most %g%% of it", ch.NewLimit, heap.Raw, heap.Source, JavaHeapFraction*100)
 			}

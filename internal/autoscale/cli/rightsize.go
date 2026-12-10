@@ -115,6 +115,7 @@ func newRightsizeCmd() *cobra.Command {
 	var resources []string
 	var tolerance int
 	var limitFactor float64
+	var limits string
 	var includeScaled bool
 	var rates rateFlags
 	var filter kit.FilterFlags
@@ -135,10 +136,16 @@ target, and the target's containers. Make a VPA for a workload with
 
 Requests are set to the recommendation's target, or with --use upperBound to its
 upper bound, rounded up to whole millicores and whole Mi. A request within
---tolerance percent of the recommendation is left as it is. A limit keeps its
-ratio to the request, as the VPA itself does; a container with no limit is
-given none; --limit-factor sets every limit to the request times the factor
-instead. --resources narrows the change to cpu or memory. A container the
+--tolerance percent of the recommendation is left as it is. --resources
+narrows the change to cpu or memory.
+
+Limits are left as they are (--limits keep, the default): what a container
+reserves, and costs, is its requests, and a lower limit buys only OOM kills and
+throttling. A limit below the new request is raised to it. --limits ratio keeps
+each limit's ratio to its request, as the VPA itself does, and --limit-factor
+sets every limit to the request times the factor; with either, a memory limit
+is not lowered below the VPA's upper bound. A container with no limit is given
+none. A container the
 workload's configuration does not have, such as one injected on the cluster, is
 skipped.
 
@@ -177,7 +184,19 @@ This is a dry run unless you pass --commit --change-desc "…". It never
 publishes a Release.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			opts := autoscale.SizeOptions{Use: use, Resources: resources, Tolerance: float64(tolerance) / 100, LimitFactor: limitFactor}
+			if limitFactor > 0 {
+				if cmd.Flags().Changed("limits") && limits != autoscale.LimitsFactor {
+					return fmt.Errorf("--limit-factor sets the limits from the requests, so it does not go with --limits %s", limits)
+				}
+				limits = autoscale.LimitsFactor
+			}
+			if limits != autoscale.LimitsKeep && limits != autoscale.LimitsRatio && limits != autoscale.LimitsFactor {
+				return fmt.Errorf("--limits is keep or ratio, or factor with --limit-factor, not %q", limits)
+			}
+			if limits == autoscale.LimitsFactor && limitFactor == 0 {
+				return fmt.Errorf("--limits factor needs --limit-factor")
+			}
+			opts := autoscale.SizeOptions{Use: use, Resources: resources, Tolerance: float64(tolerance) / 100, Limits: limits, LimitFactor: limitFactor}
 			if use != autoscale.UseTarget && use != autoscale.UseUpperBound {
 				return fmt.Errorf("--use is %s or %s, not %q", autoscale.UseTarget, autoscale.UseUpperBound, use)
 			}
@@ -246,7 +265,8 @@ publishes a Release.`,
 	cmd.Flags().StringVar(&use, "use", autoscale.UseTarget, "the recommendation to set requests to: target or upperBound")
 	cmd.Flags().StringSliceVar(&resources, "resources", []string{"cpu", "memory"}, "the resources to size: cpu, memory or both")
 	cmd.Flags().IntVar(&tolerance, "tolerance", 10, "leave a request within this percent of the recommendation as it is")
-	cmd.Flags().Float64Var(&limitFactor, "limit-factor", 0, "set each limit to the request times this factor (default: keep each limit's ratio to its request)")
+	cmd.Flags().StringVar(&limits, "limits", autoscale.LimitsKeep, "how limits follow the new requests: keep (leave them, raising one below its request), ratio (keep each limit's ratio to its request), or factor (with --limit-factor)")
+	cmd.Flags().Float64Var(&limitFactor, "limit-factor", 0, "set each limit to the request times this factor (implies --limits factor)")
 	rates.bind(cmd)
 	cmd.Flags().BoolVar(&includeScaled, "include-scaled", false, "also size the requests an HPA or ScaledObject measures utilization against, which moves where it scales")
 	return cmd
