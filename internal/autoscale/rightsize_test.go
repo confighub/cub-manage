@@ -55,15 +55,47 @@ func TestSize(t *testing.T) {
 		kept      map[string]string
 	}{
 		{
-			name: "limits keep their ratio to the requests",
+			name: "limits are kept by default",
 			container: Container{Name: "app",
 				Requests: map[string]string{"cpu": "500m", "memory": "512Mi"},
 				Limits:   map[string]string{"cpu": "1", "memory": "1Gi"}},
 			opts: SizeOptions{Use: UseTarget, Resources: both, Tolerance: 0.1},
 			want: []ResourceChange{
-				{Container: "app", Resource: "cpu", OldRequest: "500m", NewRequest: "163m", OldLimit: "1", NewLimit: "326m"},
+				{Container: "app", Resource: "cpu", OldRequest: "500m", NewRequest: "163m", OldLimit: "1"},
 				// 272061154 bytes is 259.46Mi, rounded up.
-				{Container: "app", Resource: "memory", OldRequest: "512Mi", NewRequest: "260Mi", OldLimit: "1Gi", NewLimit: "520Mi"},
+				{Container: "app", Resource: "memory", OldRequest: "512Mi", NewRequest: "260Mi", OldLimit: "1Gi"},
+			},
+		},
+		{
+			name:      "a kept limit below the new request is raised to it",
+			container: Container{Name: "app", Requests: map[string]string{"cpu": "100m"}, Limits: map[string]string{"cpu": "120m"}},
+			opts:      SizeOptions{Use: UseTarget, Resources: []string{"cpu"}, Tolerance: 0.1},
+			want: []ResourceChange{
+				{Container: "app", Resource: "cpu", OldRequest: "100m", NewRequest: "163m", OldLimit: "120m", NewLimit: "163m",
+					Note: "limit raised to 163m, the new request"},
+			},
+		},
+		{
+			name: "limits keep their ratio to the requests, a memory limit no lower than the upper bound",
+			container: Container{Name: "app",
+				Requests: map[string]string{"cpu": "500m", "memory": "512Mi"},
+				Limits:   map[string]string{"cpu": "1", "memory": "2Gi"}},
+			opts: SizeOptions{Use: UseTarget, Resources: both, Tolerance: 0.1, Limits: LimitsRatio},
+			want: []ResourceChange{
+				{Container: "app", Resource: "cpu", OldRequest: "500m", NewRequest: "163m", OldLimit: "1", NewLimit: "326m"},
+				// The ratio would make it 1040Mi; the upper bound is 1Gi, which is lower.
+				{Container: "app", Resource: "memory", OldRequest: "512Mi", NewRequest: "260Mi", OldLimit: "2Gi", NewLimit: "1040Mi"},
+			},
+		},
+		{
+			name: "a memory limit lowered by its ratio stops at the upper bound",
+			container: Container{Name: "app",
+				Requests: map[string]string{"memory": "1Gi"}, Limits: map[string]string{"memory": "2Gi"}},
+			opts: SizeOptions{Use: UseTarget, Resources: []string{"memory"}, Tolerance: 0.1, Limits: LimitsRatio},
+			want: []ResourceChange{
+				// The ratio would make it 520Mi.
+				{Container: "app", Resource: "memory", OldRequest: "1Gi", NewRequest: "260Mi", OldLimit: "2Gi", NewLimit: "1Gi",
+					Note: "limit kept at 1Gi, the VPA's upper bound or the old limit, whichever is lower"},
 			},
 		},
 		{
@@ -76,17 +108,17 @@ func TestSize(t *testing.T) {
 			},
 		},
 		{
-			name:      "a limit with no request stands for both, so the limit follows the request",
-			container: Container{Name: "app", Limits: map[string]string{"memory": "2Gi"}},
-			opts:      SizeOptions{Use: UseTarget, Resources: []string{"memory"}},
+			name:      "a limit with no request stands for both, so with ratio the limit follows the request",
+			container: Container{Name: "app", Limits: map[string]string{"cpu": "2"}},
+			opts:      SizeOptions{Use: UseTarget, Resources: []string{"cpu"}, Limits: LimitsRatio},
 			want: []ResourceChange{
-				{Container: "app", Resource: "memory", NewRequest: "260Mi", OldLimit: "2Gi", NewLimit: "260Mi"},
+				{Container: "app", Resource: "cpu", NewRequest: "163m", OldLimit: "2", NewLimit: "163m"},
 			},
 		},
 		{
 			name:      "a limit factor replaces the ratio, and the upper bound can be used",
 			container: Container{Name: "app", Requests: map[string]string{"cpu": "250m"}, Limits: map[string]string{"cpu": "4"}},
-			opts:      SizeOptions{Use: UseUpperBound, Resources: []string{"cpu"}, LimitFactor: 1.5},
+			opts:      SizeOptions{Use: UseUpperBound, Resources: []string{"cpu"}, Limits: LimitsFactor, LimitFactor: 1.5},
 			want: []ResourceChange{
 				{Container: "app", Resource: "cpu", OldRequest: "250m", NewRequest: "1", OldLimit: "4", NewLimit: "1500m"},
 			},

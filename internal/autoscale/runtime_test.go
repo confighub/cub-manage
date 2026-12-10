@@ -97,7 +97,7 @@ func TestSizeKeepsRoomForTheJavaHeap(t *testing.T) {
 	jvm := Container{Name: "server",
 		Requests: map[string]string{"memory": "400Mi"}, Limits: map[string]string{"memory": "600Mi"},
 		Runtime: &Runtime{JavaHeap: &Setting{Source: "env JAVA_TOOL_OPTIONS", Raw: "-Xmx384m", Value: 384 << 20}}}
-	opts := SizeOptions{Use: UseTarget, Resources: []string{"memory"}, Tolerance: 0.1}
+	opts := SizeOptions{Use: UseTarget, Resources: []string{"memory"}, Tolerance: 0.1, Limits: LimitsRatio}
 
 	// 200Mi with the 1.5 ratio would be a 300Mi limit; the 384Mi heap needs 512Mi.
 	got, _, err := Size(jvm, Recommendation{Container: "server", Target: map[string]string{"memory": "200Mi"}}, opts)
@@ -117,6 +117,25 @@ func TestSizeKeepsRoomForTheJavaHeap(t *testing.T) {
 	}
 	if got[0].NewLimit != "750Mi" || got[0].Note != "" {
 		t.Errorf("got %+v", got[0])
+	}
+
+	// A kept limit stays when the heap fits it, and is raised when it does not.
+	opts.Limits = LimitsKeep
+	got, _, err = Size(jvm, Recommendation{Container: "server", Target: map[string]string{"memory": "200Mi"}}, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[0].NewLimit != "" {
+		t.Errorf("kept limit changed: %+v", got[0])
+	}
+	small := jvm
+	small.Limits = map[string]string{"memory": "450Mi"}
+	got, _, err = Size(small, Recommendation{Container: "server", Target: map[string]string{"memory": "200Mi"}}, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[0].NewLimit != "512Mi" {
+		t.Errorf("kept limit below the heap's floor: %+v", got[0])
 	}
 }
 

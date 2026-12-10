@@ -190,15 +190,17 @@ $ cub manage autoscale ensure-vpa vpabase/web --commit --change-desc "add a VPA"
 
 With the VPA recommender on each cluster, and k8sbot observing
 `VerticalPodAutoscaler` `status.recommendation` into an observed Space per
-cluster, `rightsize` sets each container's requests to the recommendation. A
-limit keeps its ratio to its request; a request within `--tolerance` (10%) is
-left as it is; a container the configuration does not have is skipped:
+cluster, `rightsize` sets each container's requests to the recommendation.
+Limits are left as they are, since what a container reserves, and costs, is its
+requests, and a lower limit buys only OOM kills and throttling; a request within
+`--tolerance` (10%) is left as it is; a container the configuration does not
+have is skipped:
 
 ```console
 $ cub manage autoscale rightsize --where "Space.Slug = 'vpa-prod'" -o table
 CLUSTER  NAMESPACE  WORKLOAD        CONTAINER  RESOURCE  REQUEST        LIMIT        UNIT
-prod-1   shop       Deployment/web  app        cpu       500m → 163m    1 → 326m     vpa-prod/web (guarded)
-prod-1   shop       Deployment/web  app        memory    512Mi → 260Mi  1Gi → 520Mi  vpa-prod/web (guarded)
+prod-1   shop       Deployment/web  app        cpu       500m → 163m    1            vpa-prod/web (guarded)
+prod-1   shop       Deployment/web  app        memory    512Mi → 260Mi  1Gi          vpa-prod/web (guarded)
 prod-1   shop       Deployment/web  sidecar    cpu       100m → 11m     -            vpa-prod/web (guarded)
 
 Left as they are:
@@ -208,12 +210,17 @@ Left as they are:
 3 request(s) to change
 ```
 
+`--limits ratio` lowers each limit with its request instead, keeping their ratio
+as the VPA itself does (`1 → 326m`, `1Gi → 520Mi` above), and `--limit-factor`
+sets every limit to the request times the factor. Either way, a memory limit is
+not lowered below the VPA's upper bound.
+
 A process told its own size does not follow its limits, so `rightsize` reads
 each container's env and command line. A JVM with `-Xmx` keeps a memory limit
 its heap is at most 75% of, since the usage the VPA saw at normal load says
 nothing of how far the heap grows; `GOMEMLIMIT` keeps its ratio to the memory
 limit, and a `GOMAXPROCS` that was the CPU limit rounded up stays so. For a JVM
-at `-Xmx384m` whose memory the VPA puts at 200Mi:
+at `-Xmx384m` whose memory the VPA puts at 200Mi, with `--limits ratio`:
 
 ```console
 CLUSTER  NAMESPACE  WORKLOAD              CONTAINER  RESOURCE  REQUEST        LIMIT          UNIT
