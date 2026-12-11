@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/confighub/sdk/configkit/yqkit"
+	"github.com/confighub/sdk/core/cubapi"
 	goclientnew "github.com/confighub/sdk/core/openapi/goclient-new"
 	"github.com/confighub/sdk/managerkit/write"
 
@@ -115,6 +116,25 @@ func TestPrintRightsizeReportSizingAndHistory(t *testing.T) {
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+}
+
+// A Unit is written only when the preview mutates it: one whose every change a
+// guard holds would otherwise get a Revision of nothing but conflicts.
+func TestChangesNothing(t *testing.T) {
+	held := goclientnew.MutationConflict{Path: "spec.template.spec.containers.?name=main.resources.requests.cpu"}
+	for _, tc := range []struct {
+		name string
+		res  cubapi.Result
+		want bool
+	}{
+		{"every request held", cubapi.Result{Outcomes: []cubapi.UnitOutcome{{Success: true, Conflicts: []goclientnew.MutationConflict{held}}}}, true},
+		{"some written, some held", cubapi.Result{Outcomes: []cubapi.UnitOutcome{{Success: true, HasMutations: true, Conflicts: []goclientnew.MutationConflict{held}}}}, false},
+		{"a failure is left for the write to report", cubapi.Result{Outcomes: []cubapi.UnitOutcome{{Success: false, Error: "denied"}}}, false},
+	} {
+		if got := changesNothing(&tc.res); got != tc.want {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }

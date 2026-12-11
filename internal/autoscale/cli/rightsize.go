@@ -235,7 +235,8 @@ from its base does not overwrite them; --guard records other reasons instead.
 A request held by a guard the change is not cleared for, such as one recording
 that another team sizes the workload, is not written: it is reported as held by
 guards, on a dry run as on a commit, and its saving is not counted. Clear the
-guard only when its reason no longer holds.
+guard only when its reason no longer holds. A Unit whose every request is held
+is not written at all, so it gets no Revision.
 Scope the workloads with --where and the shorthand flags, --cluster and
 --namespace.
 
@@ -313,8 +314,27 @@ publishes a Release.`,
 			rep.Sizing = rightsizeSizing{Use: use, MemoryHeadroomPercent: memoryHeadroom, MinCPU: minCPU, MinMemory: minMemory}
 			var results []*cubapi.Result
 			for _, e := range edits {
-				res, err := cub.MutateUnitYQ(cmd.Context(), client, e.expression(), cub.WhereResourceTypes(workloadResourceTypes...),
-					cubapi.Selector{Where: fmt.Sprintf("UnitID = '%s'", e.unitID)}, e.change(ch, commit))
+				uc := e.change(ch, commit)
+				mutate := func(c cubapi.Change) (*cubapi.Result, error) {
+					return cub.MutateUnitYQ(cmd.Context(), client, e.expression(), cub.WhereResourceTypes(workloadResourceTypes...),
+						cubapi.Selector{Where: fmt.Sprintf("UnitID = '%s'", e.unitID)}, c)
+				}
+				if !uc.DryRun() {
+					// A write that changes nothing, because guards hold every request in the
+					// Unit, still records a Revision of the conflicts, which reads as a change
+					// to a workload that was left alone. Preview it, and write only a change.
+					preview := uc
+					preview.Description = ""
+					res, err := mutate(preview)
+					if err != nil {
+						return err
+					}
+					if changesNothing(res) {
+						results = append(results, res)
+						continue
+					}
+				}
+				res, err := mutate(uc)
 				if err != nil {
 					return err
 				}
@@ -624,6 +644,16 @@ func (rep *rightsizeReport) separateWithheld(result write.Report) {
 		kept = append(kept, r)
 	}
 	rep.Changes = kept
+}
+
+// changesNothing says whether a previewed write succeeds for every Unit and mutates none.
+func changesNothing(res *cubapi.Result) bool {
+	for _, o := range res.Outcomes {
+		if !o.Success || o.HasMutations {
+			return false
+		}
+	}
+	return true
 }
 
 func withheldKey(space, unit, resource, path string) string {
