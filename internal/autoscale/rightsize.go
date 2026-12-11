@@ -104,6 +104,10 @@ func ParseObservedVPA(data []byte) (*ObservedVPA, error) {
 type SizeOptions struct {
 	// Use is which recommendation to set requests to: UseTarget or UseUpperBound.
 	Use string
+	// MemoryUse, when set, is which recommendation to set memory requests to,
+	// in place of Use: memory is not compressible, so a recommendation resting on
+	// little history can be taken from its upper bound for memory alone.
+	MemoryUse string
 	// Resources are the resources to size: cpu, memory or both.
 	Resources []string
 	// Tolerance is the fraction a request may differ from the recommendation
@@ -120,6 +124,14 @@ type SizeOptions struct {
 	MemoryHeadroom float64
 	// MinRequests are the least each resource's request is set to, after headroom.
 	MinRequests map[string]resource.Quantity
+}
+
+// UseFor is the recommendation a resource's request is set to.
+func (o SizeOptions) UseFor(resource string) string {
+	if resource == "memory" && o.MemoryUse != "" {
+		return o.MemoryUse
+	}
+	return o.Use
 }
 
 // MaxMemoryLimitUse is the most of a kept memory limit a new request may take:
@@ -161,17 +173,17 @@ type ResourceChange struct {
 // maximum heap keeps a memory limit its heap is at most JavaHeapFraction of:
 // usage at normal load says nothing of how far the heap grows.
 func Size(c Container, rec Recommendation, opts SizeOptions) (changes []ResourceChange, kept map[string]string, err error) {
-	recommended := rec.Pick(opts.Use)
 	kept = map[string]string{}
 	for _, r := range opts.Resources {
-		want, ok := recommended[r]
+		use := opts.UseFor(r)
+		want, ok := rec.Pick(use)[r]
 		if !ok {
-			kept[r] = "no " + opts.Use + " recommended"
+			kept[r] = "no " + use + " recommended"
 			continue
 		}
 		recQ, err := resource.ParseQuantity(want)
 		if err != nil {
-			return nil, nil, fmt.Errorf("container %s: %s %s: %w", c.Name, opts.Use, r, err)
+			return nil, nil, fmt.Errorf("container %s: %s %s: %w", c.Name, use, r, err)
 		}
 		v := scalar(r, recQ)
 		if r == "memory" && opts.MemoryHeadroom > 0 {
