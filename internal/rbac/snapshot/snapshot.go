@@ -85,3 +85,20 @@ func Load(ctx context.Context, c *cubapi.Client, where string) (*Snapshot, error
 		Filter:    snap.Filter,
 	}, nil
 }
+
+// objectLoader reads what rbac.BuildObjects needs: Secrets, ConfigMaps, what
+// creates Secrets on the cluster, and the workloads that read them.
+var objectLoader = cubapi.SnapshotLoader[rbac.FleetResource]{
+	ResourceTypes: rbac.ObjectResourceTypes,
+	New:           loader.New,
+}
+
+// LoadObjects lists each cluster's Secrets and ConfigMaps and their readers,
+// scoped like Load, and returns the filter it was scoped by.
+func LoadObjects(ctx context.Context, c *cubapi.Client, where string) ([]rbac.Object, string, error) {
+	snap, err := objectLoader.Load(ctx, c, where)
+	if err != nil {
+		return nil, "", err
+	}
+	return rbac.BuildObjects(snap.Resources), snap.Filter, nil
+}

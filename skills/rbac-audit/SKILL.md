@@ -2,7 +2,7 @@
 name: rbac-audit
 description: 'List the Roles, ClusterRoles, bindings and ServiceAccounts in ConfigHub, per cluster. Not for who-can questions (rbac-whocan) or risks (rbac-findings).'
 phase: verify
-allowed-tools: Bash(cub manage rbac --help) Bash(cub manage rbac * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage rbac snapshot) Bash(cub manage rbac snapshot *) Bash(cub manage rbac list) Bash(cub manage rbac list *)
+allowed-tools: Bash(cub manage rbac --help) Bash(cub manage rbac * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage rbac snapshot) Bash(cub manage rbac snapshot *) Bash(cub manage rbac list) Bash(cub manage rbac list *) Bash(cub manage rbac objects) Bash(cub manage rbac objects *)
 ---
 
 # rbac-audit
@@ -24,7 +24,7 @@ ConfigHub stores RBAC as data, so the whole fleet's RBAC is queryable like a dat
 
 - "Who can VERB RESOURCE?" or "what can SUBJECT do?" — effective-access (use **rbac-whocan**).
 - "Is our RBAC risky / any wildcards / cluster-admin / orphans?" — hygiene (use **rbac-findings**).
-- Live cluster RBAC not in ConfigHub — `kubectl get clusterrolebindings`. Objects other resources create on the cluster (the Secret of an ExternalSecret, SealedSecret or cert-manager Certificate) are not in ConfigHub either; their generators are, with the labels they give them (see **rbac-edit**).
+- Live cluster RBAC not in ConfigHub — `kubectl get clusterrolebindings`. Objects other resources create on the cluster (the Secret of an ExternalSecret, SealedSecret or cert-manager Certificate) are not in ConfigHub either; their generators are, and `cub manage rbac objects` lists what they create (below).
 - ConfigHub's own per-entity permissions — out of scope for cub manage rbac.
 
 ## Preflight gates
@@ -54,6 +54,16 @@ cub manage rbac list --kind Role --namespace payments  # kind + namespace
 ```
 
 Client-side display filters on `list`: `--kind` (Role | ClusterRole | RoleBinding | ClusterRoleBinding | ServiceAccount), `--cluster` (a Target slug, `<space>/<slug>` where Targets in several Spaces share the slug, or `None`), `--namespace`. These narrow the printed rows, not the server query.
+
+### Secrets and ConfigMaps, and what reads them — `cub manage rbac objects`
+
+Every cluster's Secrets and ConfigMaps, including the Secrets an ExternalSecret, SealedSecret or cert-manager Certificate creates on the cluster (CREATED BY), with the workloads that read each (READ BY): by name, in a volume or env, or by label, through a k8s-sidecar container such as Grafana's. It never shows data.
+
+```bash
+cub manage rbac objects --kind Secret                              # every Secret, and its readers
+cub manage rbac objects --kind Secret --label grafana_datasource=1 # by label
+cub manage rbac objects --kind Secret --unread                     # read by nothing in ConfigHub
+```
 
 ### Scoping the fleet
 

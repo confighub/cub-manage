@@ -340,7 +340,11 @@ server rather than on a snapshot, as a ConfigHub reduce over each cluster:
 Unit that holds it, and `whocan.star` or `access.star` runs once per cluster on its records, so only
 the grants come back. A cluster is a Target, keyed by ID, so two Targets with one slug in different
 Spaces stay apart. The programs mirror the engine, and their tests run them through the function
-executor against it. Findings: wildcard
+executor against it. `objects` lists each cluster's Secrets and ConfigMaps, declared or created on
+the cluster by an ExternalSecret, SealedSecret or cert-manager Certificate (with the labels the
+generator's template gives them), and the workloads that read each, by name in a volume or env, or
+by label through a k8s-sidecar container, so that what a grant on a kind of object serves is known
+before it is removed. Findings: wildcard
 grants, privilege-escalation verbs (`escalate`, `bind`, `impersonate`), risky grants,
 cluster-admin bindings, bindings to roles that don't exist, and ServiceAccounts nothing binds.
 
