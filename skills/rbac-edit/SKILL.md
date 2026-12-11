@@ -33,7 +33,7 @@ This is the safe write path for RBAC: structured edits instead of hand-editing Y
 
 1. `cub manage preflight` succeeds (cub installed, ConfigHub session valid). If not, ask the user to run `cub auth login` and retry.
 2. The profile library exists. It is seeded once per organization with `cub manage profile install` (re-running it brings every profile up to date). If an apply fails because the profile is not found, run `cub manage profile install` and retry; `cub manage profile list` shows each profile's parameters.
-3. The user has Edit permission on the target Unit (the write fails server-side otherwise — report the error, don't retry blindly).
+3. The user has Edit permission on the target Unit, and Use on the profile's Invocation (UseChildren on the library's Space grants every profile). The write fails server-side otherwise: an error naming the Invocation and the grant it needs is for the user to act on, so report it; don't retry it, or work around it by hand-editing the YAML.
 
 ## The loop
 
@@ -62,9 +62,20 @@ This is the safe write path for RBAC: structured edits instead of hand-editing Y
 To replace a ClusterRole's cluster-wide access with access in one namespace:
 
 1. Find what depends on it. `cub resource list --where "<condition>"` searches the resources of every Unit in one request, for example the objects carrying a label a sidecar watches (`Data.metadata.labels.grafana_datasource = '1'`) or every Secret (`ResourceType = 'v1/Secret'`); reading each Unit's data in turn takes far longer.
+   - **ConfigHub holds what is declared, not everything on the cluster.** Some objects are created on the cluster by another resource, and only that resource is in ConfigHub: an ExternalSecret creates a Secret with the labels of `spec.target.template.metadata.labels`, a SealedSecret one with `spec.template.metadata.labels`, a cert-manager Certificate one with `spec.secretTemplate.labels`. Search for those generators too (`ResourceType LIKE 'external-secrets.io/%'`, `ResourceType LIKE 'bitnami.com/%'`, `ResourceType LIKE 'cert-manager.io/%'`), and for their template labels, before concluding that nothing reads a kind of object.
 2. Remove the resource from the ClusterRole with `rbac-remove-resource`.
 3. Grant it in the namespace with a Role and a RoleBinding to the same subject, as a new Unit in the Space holding the ClusterRole: `cub unit create --space <space> <unit> role.yaml --change-desc "…"`. The Unit is released to its Space's release Target, as the command prints.
 4. Write both with the same `--change-desc`, and check each variant: a namespace or label that differs between clusters needs its own grant.
+
+## Least privilege
+
+Least privilege is the narrowest scope that still works, not only the fewest resources:
+
+- **Namespace.** When everything a binding's subjects use is in one namespace, a RoleBinding there (to a Role, or to the ClusterRole) grants it, and a ClusterRoleBinding grants it in every namespace. Narrow the binding, not only the rules.
+- **Resources and names.** A rule can name the objects it covers (`resourceNames`) when they are known and fixed; verbs a component does not use (`list`, `watch` for one that only `get`s by name) can go.
+- **Per cluster.** Variants differ: grant each cluster what its own workloads use, and say which clusters kept wider access, and why.
+
+Report what scope remains and why it could not be narrower.
 
 ## Profiles & parameters
 

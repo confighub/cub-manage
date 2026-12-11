@@ -24,7 +24,7 @@ ConfigHub stores RBAC as data, so the whole fleet's RBAC is queryable like a dat
 
 - "Who can VERB RESOURCE?" or "what can SUBJECT do?" — effective-access (use **rbac-whocan**).
 - "Is our RBAC risky / any wildcards / cluster-admin / orphans?" — hygiene (use **rbac-findings**).
-- Live cluster RBAC not in ConfigHub — `kubectl get clusterrolebindings`.
+- Live cluster RBAC not in ConfigHub — `kubectl get clusterrolebindings`. Objects other resources create on the cluster (the Secret of an ExternalSecret, SealedSecret or cert-manager Certificate) are not in ConfigHub either; their generators are, with the labels they give them (see **rbac-edit**).
 - ConfigHub's own per-entity permissions — out of scope for cub manage rbac.
 
 ## Preflight gates
