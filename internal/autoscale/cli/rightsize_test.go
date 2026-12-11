@@ -110,6 +110,7 @@ func TestPrintRightsizeReportSizingAndHistory(t *testing.T) {
 		"RECOMMENDED",
 		"489Mi",
 		"prod, namespace shop (upper bound 4.1x the target): checkout/server",
+		"or size memory from the upper bound with --memory-use upperBound:",
 		"2 request(s) to change",
 		"; limits: 1 raised",
 		"; 1 container(s) recommended from little history",
@@ -136,5 +137,13 @@ func TestChangesNothing(t *testing.T) {
 		if got := changesNothing(&tc.res); got != tc.want {
 			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
 		}
+	}
+}
+
+func TestSizingDescribesMemoryUse(t *testing.T) {
+	s := rightsizeSizing{Use: autoscale.UseTarget, MemoryUse: autoscale.UseUpperBound, MinCPU: "10m", MinMemory: "64Mi"}
+	want := "Requests are the VPA's target for cpu and its upper bound for memory, and at least 10m cpu and 64Mi memory (RECOMMENDED is the VPA's target for cpu and its upper bound for memory)."
+	if got := s.describe(); got != want {
+		t.Errorf("describe() = %q, want %q", got, want)
 	}
 }

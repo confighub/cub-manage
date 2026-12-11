@@ -105,6 +105,7 @@ type declaringSpace struct {
 // rightsizeSizing is how the requests are made from the recommendations.
 type rightsizeSizing struct {
 	Use                   string `json:"use"`
+	MemoryUse             string `json:"memoryUse"`
 	MemoryHeadroomPercent int    `json:"memoryHeadroomPercent"`
 	MinCPU                string `json:"minCPU,omitempty"`
 	MinMemory             string `json:"minMemory,omitempty"`
@@ -161,6 +162,7 @@ func newRightsizeCmd() *cobra.Command {
 	var output, use, clusterFilter, namespaceFilter string
 	var resources []string
 	var tolerance, memoryHeadroom int
+	var memoryUse string
 	var minCPU, minMemory string
 	var limitFactor float64
 	var limits string
@@ -183,10 +185,11 @@ target, and the target's containers. Make a VPA for a workload with
 'ensure-vpa', whose update mode Off leaves the requests to this command.
 
 Requests are set to the recommendation's target, or with --use upperBound to its
-upper bound, rounded up to whole millicores and whole Mi. The target is the
+upper bound, rounded up to whole millicores and whole Mi; --memory-use sets
+which one memory requests take, when it is not --use's. The target is the
 usage the recommender expects, and memory is not compressible, so memory
-requests get --memory-headroom percent more (20 by default; none with
---use upperBound, whose margin is already in it). No request is set below
+requests get --memory-headroom percent more (20 by default; none when memory
+is sized from the upper bound, whose margin is already in it). No request is set below
 --min-cpu (10m) or --min-memory (64Mi). A request within --tolerance percent
 of the new request is left as it is. --resources narrows the change to cpu or
 memory. The table shows each recommendation next to the request made from it.
@@ -194,7 +197,8 @@ memory. The table shows each recommendation next to the request made from it.
 The recommender widens its upper bound while it has seen little usage, to about
 twice the target after a day. A changed container whose upper bound is more than
 twice its target is listed as resting on little history: check it again later,
-or size it with --use upperBound.
+or size memory from the upper bound with --memory-use upperBound, which leaves
+cpu, compressible, at the target.
 
 Limits are left as they are (--limits keep, the default): what a container
 reserves, and costs, is its requests, and a lower limit buys only OOM kills and
@@ -259,7 +263,13 @@ publishes a Release.`,
 			if use != autoscale.UseTarget && use != autoscale.UseUpperBound {
 				return fmt.Errorf("--use is %s or %s, not %q", autoscale.UseTarget, autoscale.UseUpperBound, use)
 			}
-			if use == autoscale.UseUpperBound && !cmd.Flags().Changed("memory-headroom") {
+			if memoryUse == "" {
+				memoryUse = use
+			}
+			if memoryUse != autoscale.UseTarget && memoryUse != autoscale.UseUpperBound {
+				return fmt.Errorf("--memory-use is %s or %s, not %q", autoscale.UseTarget, autoscale.UseUpperBound, memoryUse)
+			}
+			if memoryUse == autoscale.UseUpperBound && !cmd.Flags().Changed("memory-headroom") {
 				memoryHeadroom = 0
 			}
 			if memoryHeadroom < 0 {
@@ -277,7 +287,7 @@ publishes a Release.`,
 				minRequests[m.resource] = q
 			}
 			opts := autoscale.SizeOptions{Use: use, Resources: resources, Tolerance: float64(tolerance) / 100, Limits: limits, LimitFactor: limitFactor,
-				MemoryHeadroom: float64(memoryHeadroom) / 100, MinRequests: minRequests}
+				MemoryUse: memoryUse, MemoryHeadroom: float64(memoryHeadroom) / 100, MinRequests: minRequests}
 			for _, r := range resources {
 				if r != "cpu" && r != "memory" {
 					return fmt.Errorf("--resources takes cpu and memory, not %q", r)
@@ -311,7 +321,7 @@ publishes a Release.`,
 				return err
 			}
 			rep.Filter = snap.Filter
-			rep.Sizing = rightsizeSizing{Use: use, MemoryHeadroomPercent: memoryHeadroom, MinCPU: minCPU, MinMemory: minMemory}
+			rep.Sizing = rightsizeSizing{Use: use, MemoryUse: memoryUse, MemoryHeadroomPercent: memoryHeadroom, MinCPU: minCPU, MinMemory: minMemory}
 			var results []*cubapi.Result
 			for _, e := range edits {
 				uc := e.change(ch, commit)
@@ -363,7 +373,8 @@ publishes a Release.`,
 	cmd.Flags().StringVar(&use, "use", autoscale.UseTarget, "the recommendation to set requests to: target or upperBound")
 	cmd.Flags().StringSliceVar(&resources, "resources", []string{"cpu", "memory"}, "the resources to size: cpu, memory or both")
 	cmd.Flags().IntVar(&tolerance, "tolerance", 10, "leave a request within this percent of the new request as it is")
-	cmd.Flags().IntVar(&memoryHeadroom, "memory-headroom", 20, "percent added to the recommended memory (default none with --use upperBound)")
+	cmd.Flags().StringVar(&memoryUse, "memory-use", "", "the recommendation to set memory requests to, when not --use's: target or upperBound")
+	cmd.Flags().IntVar(&memoryHeadroom, "memory-headroom", 20, "percent added to the recommended memory (default none when memory is sized from the upper bound)")
 	cmd.Flags().StringVar(&minCPU, "min-cpu", "10m", "the least cpu request to set")
 	cmd.Flags().StringVar(&minMemory, "min-memory", "64Mi", "the least memory request to set")
 	cmd.Flags().StringVar(&limits, "limits", autoscale.LimitsKeep, "how limits follow the new requests: keep (leave them, raising one below its request), ratio (keep each limit's ratio to its request), or factor (with --limit-factor)")
@@ -714,7 +725,11 @@ func printRightsizeReport(w io.Writer, rep *rightsizeReport) {
 		fmt.Fprintln(w)
 	}
 	if len(rep.LittleHistory) > 0 {
-		fmt.Fprintf(w, "Resting on little history (the upper bound is over %g times the target, as it is while the recommender\nhas seen a day of usage or less): check these again later, or size them with --use upperBound:\n", autoscale.LittleHistorySpread)
+		advice := "check these again later, or size memory from the upper bound with --memory-use upperBound"
+		if rep.Sizing.MemoryUse == autoscale.UseUpperBound {
+			advice = "memory is sized from the upper bound; check these again later"
+		}
+		fmt.Fprintf(w, "Resting on little history (the upper bound is over %g times the target, as it is while the recommender\nhas seen a day of usage or less): %s:\n", autoscale.LittleHistorySpread, advice)
 		printLittleHistory(w, rep.LittleHistory)
 		fmt.Fprintln(w)
 	}
@@ -858,11 +873,18 @@ func printLittleHistory(w io.Writer, rows []historyRow) {
 
 // describe says how the requests were made from the recommendations.
 func (s rightsizeSizing) describe() string {
-	which := "target"
-	if s.Use == autoscale.UseUpperBound {
-		which = "upper bound"
+	name := func(use string) string {
+		if use == autoscale.UseUpperBound {
+			return "upper bound"
+		}
+		return "target"
 	}
+	which := name(s.Use)
 	d := "Requests are the VPA's " + which
+	if s.MemoryUse != "" && s.MemoryUse != s.Use {
+		d = "Requests are the VPA's " + which + " for cpu and its " + name(s.MemoryUse) + " for memory"
+		which = which + " for cpu and its " + name(s.MemoryUse) + " for memory"
+	}
 	if s.MemoryHeadroomPercent > 0 {
 		d += fmt.Sprintf(", plus %d%% for memory", s.MemoryHeadroomPercent)
 	}

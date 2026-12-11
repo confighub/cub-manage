@@ -138,6 +138,16 @@ func TestSize(t *testing.T) {
 			},
 		},
 		{
+			name: "memory can be sized from the upper bound while cpu stays at the target",
+			container: Container{Name: "app",
+				Requests: map[string]string{"cpu": "500m", "memory": "512Mi"}, Limits: map[string]string{"memory": "2Gi"}},
+			opts: SizeOptions{Use: UseTarget, MemoryUse: UseUpperBound, Resources: both, Tolerance: 0.1},
+			want: []ResourceChange{
+				{Container: "app", Resource: "cpu", OldRequest: "500m", NewRequest: "163m", Recommended: "163m"},
+				{Container: "app", Resource: "memory", OldRequest: "512Mi", NewRequest: "1Gi", Recommended: "1Gi", OldLimit: "2Gi"},
+			},
+		},
+		{
 			name:      "the tolerance compares against the request after headroom",
 			container: Container{Name: "app", Requests: map[string]string{"memory": "300Mi"}},
 			opts:      SizeOptions{Use: UseTarget, Resources: []string{"memory"}, Tolerance: 0.1, MemoryHeadroom: 0.2},

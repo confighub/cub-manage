@@ -213,7 +213,7 @@ prod-1, namespace shop, Space vpa-prod (a variant: the new values are guarded Ov
   web       sidecar    cpu       11m          100m → 11m     -      $2.01         web
 
 Resting on little history (the upper bound is over 2 times the target, as it is while the recommender
-has seen a day of usage or less): check these again later, or size them with --use upperBound:
+has seen a day of usage or less): check these again later, or size memory from the upper bound with --memory-use upperBound:
   prod-1, namespace shop (upper bound 6.1x the target): web/app
 
 Left as they are:
@@ -227,8 +227,11 @@ rightsize: 1 of 1 Unit(s) would change (dry run: run it without --dry-run, with 
 The recommender widens its upper bound while it has seen little usage, to about
 twice the target after a day, so a changed container whose upper bound is more
 than twice its target is listed as resting on little history. Check those again
-after a few days, or size them with `--use upperBound`, which adds no memory
-headroom of its own: the upper bound already has its margin.
+after a few days, or size memory from the upper bound with `--memory-use
+upperBound`, which adds no memory headroom of its own: the upper bound already
+has its margin. CPU stays at the target: it is compressible, and a container
+short of it is throttled, not killed. `--use upperBound` sizes both from the
+upper bound.
 
 `--limits ratio` lowers each limit with its request instead, keeping their ratio
 as the VPA itself does (`1 → 326m`, `1Gi → 624Mi` above), and `--limit-factor`
