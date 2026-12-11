@@ -191,30 +191,47 @@ $ cub manage autoscale ensure-vpa vpabase/web --change-desc "add a VPA"
 
 With the VPA recommender on each cluster, and k8sbot observing
 `VerticalPodAutoscaler` `status.recommendation` into an observed Space per
-cluster, `rightsize` sets each container's requests to the recommendation.
-Limits are left as they are, since what a container reserves, and costs, is its
-requests, and a lower limit buys only OOM kills and throttling; a request within
-`--tolerance` (10%) is left as it is; a container the configuration does not
-have is skipped. `--dry-run` previews it:
+cluster, `rightsize` sets each container's requests from the recommendation's
+target: the target for cpu, and 20% more for memory (`--memory-headroom`),
+since the target is the usage the recommender expects and memory is not
+compressible. No request is set below 10m cpu or 64Mi memory (`--min-cpu`,
+`--min-memory`). Limits are left as they are, since what a container reserves,
+and costs, is its requests, and a lower limit buys only OOM kills and
+throttling; a limit below the new request is raised to it, and a memory limit
+the new request would take more than 80% of is raised so that it takes 80%. A
+request within `--tolerance` (10%) of the new request is left as it is; a
+container the configuration does not have is skipped. `--dry-run` previews it:
 
 ```console
 $ cub manage autoscale rightsize --where "Space.Slug = 'vpa-prod'" --dry-run
+Requests are the VPA's target, plus 20% for memory, and at least 10m cpu and 64Mi memory (RECOMMENDED is the VPA's target).
+
 prod-1, namespace shop, Space vpa-prod (a variant: the new values are guarded Override=Upstream):
-  WORKLOAD  CONTAINER  RESOURCE  REQUEST        LIMIT  SAVING/MONTH  UNIT
-  web       app        cpu       500m → 163m    1      $7.63         web
-  web       app        memory    512Mi → 260Mi  1Gi    $0.72         web
-  web       sidecar    cpu       100m → 11m     -      $2.01         web
+  WORKLOAD  CONTAINER  RESOURCE  RECOMMENDED  REQUEST        LIMIT  SAVING/MONTH  UNIT
+  web       app        cpu       163m         500m → 163m    1      $7.63         web
+  web       app        memory    260Mi        512Mi → 312Mi  1Gi    $0.57         web
+  web       sidecar    cpu       11m          100m → 11m     -      $2.01         web
+
+Resting on little history (the upper bound is over 2 times the target, as it is while the recommender
+has seen a day of usage or less): check these again later, or size them with --use upperBound:
+  prod-1, namespace shop (upper bound 6.1x the target): web/app
 
 Left as they are:
-  prod-1 shop/web-vpa container sidecar memory: request 64Mi is within 10% of 58Mi
+  prod-1 shop/web-vpa container sidecar memory: request 64Mi is within 10% of 70Mi
   prod-1 shop/web-vpa container istio-proxy: Deployment web's configuration has no such container
 
-3 request(s) to change, saving $10.36 a month at the minimum replicas
+3 request(s) to change, saving $10.21 a month at the minimum replicas; 1 container(s) recommended from little history
 rightsize: 1 of 1 Unit(s) would change (dry run: run it without --dry-run, with --change-desc, to write it)
 ```
 
+The recommender widens its upper bound while it has seen little usage, to about
+twice the target after a day, so a changed container whose upper bound is more
+than twice its target is listed as resting on little history. Check those again
+after a few days, or size them with `--use upperBound`, which adds no memory
+headroom of its own: the upper bound already has its margin.
+
 `--limits ratio` lowers each limit with its request instead, keeping their ratio
-as the VPA itself does (`1 → 326m`, `1Gi → 520Mi` above), and `--limit-factor`
+as the VPA itself does (`1 → 326m`, `1Gi → 624Mi` above), and `--limit-factor`
 sets every limit to the request times the factor. Either way, a memory limit is
 not lowered below the VPA's upper bound.
 
@@ -227,8 +244,8 @@ at `-Xmx384m` whose memory the VPA puts at 200Mi, with `--limits ratio`:
 
 ```console
 prod-1, namespace shop, Space vpa-prod (a variant: the new values are guarded Override=Upstream):
-  WORKLOAD   CONTAINER  RESOURCE  REQUEST        LIMIT          SAVING/MONTH  UNIT
-  adservice  server     memory    400Mi → 200Mi  600Mi → 512Mi  $0.57         adservice
+  WORKLOAD   CONTAINER  RESOURCE  RECOMMENDED  REQUEST        LIMIT          SAVING/MONTH  UNIT
+  adservice  server     memory    200Mi        400Mi → 240Mi  600Mi → 512Mi  $0.46         adservice
 
 prod-1 shop/adservice container server memory: limit kept at 512Mi, so the JVM's -Xmx384m heap (env JAVA_TOOL_OPTIONS) is at most 75% of it
 

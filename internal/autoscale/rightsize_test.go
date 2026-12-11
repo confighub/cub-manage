@@ -6,6 +6,8 @@ package autoscale
 import (
 	"reflect"
 	"testing"
+
+	"k8s.io/apimachinery/pkg/api/resource"
 )
 
 const observedVPAYAML = `apiVersion: autoscaling.k8s.io/v1
@@ -61,9 +63,9 @@ func TestSize(t *testing.T) {
 				Limits:   map[string]string{"cpu": "1", "memory": "1Gi"}},
 			opts: SizeOptions{Use: UseTarget, Resources: both, Tolerance: 0.1},
 			want: []ResourceChange{
-				{Container: "app", Resource: "cpu", OldRequest: "500m", NewRequest: "163m", OldLimit: "1"},
+				{Container: "app", Resource: "cpu", OldRequest: "500m", NewRequest: "163m", Recommended: "163m", OldLimit: "1"},
 				// 272061154 bytes is 259.46Mi, rounded up.
-				{Container: "app", Resource: "memory", OldRequest: "512Mi", NewRequest: "260Mi", OldLimit: "1Gi"},
+				{Container: "app", Resource: "memory", OldRequest: "512Mi", NewRequest: "260Mi", Recommended: "260Mi", OldLimit: "1Gi"},
 			},
 		},
 		{
@@ -71,7 +73,7 @@ func TestSize(t *testing.T) {
 			container: Container{Name: "app", Requests: map[string]string{"cpu": "100m"}, Limits: map[string]string{"cpu": "120m"}},
 			opts:      SizeOptions{Use: UseTarget, Resources: []string{"cpu"}, Tolerance: 0.1},
 			want: []ResourceChange{
-				{Container: "app", Resource: "cpu", OldRequest: "100m", NewRequest: "163m", OldLimit: "120m", NewLimit: "163m",
+				{Container: "app", Resource: "cpu", OldRequest: "100m", NewRequest: "163m", Recommended: "163m", OldLimit: "120m", NewLimit: "163m",
 					Note: "limit raised to 163m, the new request"},
 			},
 		},
@@ -82,9 +84,9 @@ func TestSize(t *testing.T) {
 				Limits:   map[string]string{"cpu": "1", "memory": "2Gi"}},
 			opts: SizeOptions{Use: UseTarget, Resources: both, Tolerance: 0.1, Limits: LimitsRatio},
 			want: []ResourceChange{
-				{Container: "app", Resource: "cpu", OldRequest: "500m", NewRequest: "163m", OldLimit: "1", NewLimit: "326m"},
+				{Container: "app", Resource: "cpu", OldRequest: "500m", NewRequest: "163m", Recommended: "163m", OldLimit: "1", NewLimit: "326m"},
 				// The ratio would make it 1040Mi; the upper bound is 1Gi, which is lower.
-				{Container: "app", Resource: "memory", OldRequest: "512Mi", NewRequest: "260Mi", OldLimit: "2Gi", NewLimit: "1040Mi"},
+				{Container: "app", Resource: "memory", OldRequest: "512Mi", NewRequest: "260Mi", Recommended: "260Mi", OldLimit: "2Gi", NewLimit: "1040Mi"},
 			},
 		},
 		{
@@ -94,7 +96,7 @@ func TestSize(t *testing.T) {
 			opts: SizeOptions{Use: UseTarget, Resources: []string{"memory"}, Tolerance: 0.1, Limits: LimitsRatio},
 			want: []ResourceChange{
 				// The ratio would make it 520Mi.
-				{Container: "app", Resource: "memory", OldRequest: "1Gi", NewRequest: "260Mi", OldLimit: "2Gi", NewLimit: "1Gi",
+				{Container: "app", Resource: "memory", OldRequest: "1Gi", NewRequest: "260Mi", Recommended: "260Mi", OldLimit: "2Gi", NewLimit: "1Gi",
 					Note: "limit kept at 1Gi, the VPA's upper bound or the old limit, whichever is lower"},
 			},
 		},
@@ -103,8 +105,8 @@ func TestSize(t *testing.T) {
 			container: Container{Name: "app"},
 			opts:      SizeOptions{Use: UseTarget, Resources: both},
 			want: []ResourceChange{
-				{Container: "app", Resource: "cpu", NewRequest: "163m"},
-				{Container: "app", Resource: "memory", NewRequest: "260Mi"},
+				{Container: "app", Resource: "cpu", NewRequest: "163m", Recommended: "163m"},
+				{Container: "app", Resource: "memory", NewRequest: "260Mi", Recommended: "260Mi"},
 			},
 		},
 		{
@@ -112,7 +114,7 @@ func TestSize(t *testing.T) {
 			container: Container{Name: "app", Limits: map[string]string{"cpu": "2"}},
 			opts:      SizeOptions{Use: UseTarget, Resources: []string{"cpu"}, Limits: LimitsRatio},
 			want: []ResourceChange{
-				{Container: "app", Resource: "cpu", NewRequest: "163m", OldLimit: "2", NewLimit: "163m"},
+				{Container: "app", Resource: "cpu", NewRequest: "163m", Recommended: "163m", OldLimit: "2", NewLimit: "163m"},
 			},
 		},
 		{
@@ -120,7 +122,38 @@ func TestSize(t *testing.T) {
 			container: Container{Name: "app", Requests: map[string]string{"cpu": "250m"}, Limits: map[string]string{"cpu": "4"}},
 			opts:      SizeOptions{Use: UseUpperBound, Resources: []string{"cpu"}, Limits: LimitsFactor, LimitFactor: 1.5},
 			want: []ResourceChange{
-				{Container: "app", Resource: "cpu", OldRequest: "250m", NewRequest: "1", OldLimit: "4", NewLimit: "1500m"},
+				{Container: "app", Resource: "cpu", OldRequest: "250m", NewRequest: "1", Recommended: "1", OldLimit: "4", NewLimit: "1500m"},
+			},
+		},
+		{
+			name: "memory gets headroom over the target, and requests no less than the minimums",
+			container: Container{Name: "app",
+				Requests: map[string]string{"cpu": "500m", "memory": "512Mi"}},
+			opts: SizeOptions{Use: UseTarget, Resources: both, Tolerance: 0.1, MemoryHeadroom: 0.2,
+				MinRequests: map[string]resource.Quantity{"cpu": resource.MustParse("200m"), "memory": resource.MustParse("64Mi")}},
+			want: []ResourceChange{
+				{Container: "app", Resource: "cpu", OldRequest: "500m", NewRequest: "200m", Recommended: "163m"},
+				// 259.46Mi plus 20% is 311.35Mi, rounded up.
+				{Container: "app", Resource: "memory", OldRequest: "512Mi", NewRequest: "312Mi", Recommended: "260Mi"},
+			},
+		},
+		{
+			name:      "the tolerance compares against the request after headroom",
+			container: Container{Name: "app", Requests: map[string]string{"memory": "300Mi"}},
+			opts:      SizeOptions{Use: UseTarget, Resources: []string{"memory"}, Tolerance: 0.1, MemoryHeadroom: 0.2},
+			kept:      map[string]string{"memory": "request 300Mi is within 10% of 312Mi"},
+		},
+		{
+			name: "a kept memory limit the new request would take more than 80% of is raised",
+			container: Container{Name: "app",
+				Requests: map[string]string{"cpu": "100m", "memory": "128Mi"}, Limits: map[string]string{"cpu": "200m", "memory": "320Mi"}},
+			opts: SizeOptions{Use: UseTarget, Resources: both, MemoryHeadroom: 0.2},
+			want: []ResourceChange{
+				// A cpu limit is raised only when the request is above it.
+				{Container: "app", Resource: "cpu", OldRequest: "100m", NewRequest: "163m", Recommended: "163m", OldLimit: "200m"},
+				// 312Mi is 97.5% of 320Mi; 312Mi / 0.8 is 390Mi.
+				{Container: "app", Resource: "memory", OldRequest: "128Mi", NewRequest: "312Mi", Recommended: "260Mi", OldLimit: "320Mi", NewLimit: "390Mi",
+					Note: "limit raised to 390Mi, so the new request is at most 80% of it"},
 			},
 		},
 		{
@@ -128,7 +161,7 @@ func TestSize(t *testing.T) {
 			container: Container{Name: "app", Requests: map[string]string{"cpu": "170m", "memory": "512Mi"}},
 			opts:      SizeOptions{Use: UseTarget, Resources: both, Tolerance: 0.1},
 			want: []ResourceChange{
-				{Container: "app", Resource: "memory", OldRequest: "512Mi", NewRequest: "260Mi"},
+				{Container: "app", Resource: "memory", OldRequest: "512Mi", NewRequest: "260Mi", Recommended: "260Mi"},
 			},
 			kept: map[string]string{"cpu": "request 170m is within 10% of 163m"},
 		},
@@ -154,6 +187,23 @@ func TestSize(t *testing.T) {
 				t.Errorf("kept: got %v, want %v", kept, tc.kept)
 			}
 		})
+	}
+}
+
+func TestSpread(t *testing.T) {
+	for _, tc := range []struct {
+		rec   Recommendation
+		want  float64
+		which string
+	}{
+		{Recommendation{Target: map[string]string{"cpu": "100m", "memory": "100Mi"}, UpperBound: map[string]string{"cpu": "150m", "memory": "400Mi"}}, 4, "memory"},
+		{Recommendation{Target: map[string]string{"cpu": "100m"}, UpperBound: map[string]string{"cpu": "250m", "memory": "1Gi"}}, 2.5, "cpu"},
+		{Recommendation{Target: map[string]string{"cpu": "100m"}}, 0, ""},
+	} {
+		got, which := tc.rec.Spread()
+		if got != tc.want || which != tc.which {
+			t.Errorf("%+v: got %g %s, want %g %s", tc.rec, got, which, tc.want, tc.which)
+		}
 	}
 }
 

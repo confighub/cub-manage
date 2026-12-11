@@ -87,3 +87,34 @@ func TestSeparateWithheld(t *testing.T) {
 		t.Fatalf("changes %+v, saving %v", rep.Changes, rep.MonthlySaving)
 	}
 }
+
+func TestPrintRightsizeReportSizingAndHistory(t *testing.T) {
+	rep := &rightsizeReport{
+		Sizing: rightsizeSizing{Use: autoscale.UseTarget, MemoryHeadroomPercent: 20, MinCPU: "10m", MinMemory: "64Mi"},
+		Changes: []rightsizeRow{
+			{Cluster: "prod", Namespace: "shop", WorkloadKind: "Deployment", Workload: "currency", Space: "shop-prod", Unit: "currency",
+				ResourceChange: autoscale.ResourceChange{Container: "server", Resource: "memory", OldRequest: "256Mi", NewRequest: "587Mi",
+					Recommended: "489Mi", OldLimit: "512Mi", NewLimit: "734Mi", Note: "limit raised to 734Mi, so the new request is at most 80% of it"}},
+			{Cluster: "prod", Namespace: "shop", WorkloadKind: "Deployment", Workload: "checkout", Space: "shop-prod", Unit: "checkout",
+				ResourceChange: autoscale.ResourceChange{Container: "server", Resource: "memory", OldRequest: "128Mi", NewRequest: "64Mi",
+					Recommended: "16Mi"}},
+		},
+		LittleHistory: []historyRow{{Cluster: "prod", Namespace: "shop", Workload: "checkout", Container: "server", Resource: "memory", UpperToTarget: 4.1}},
+	}
+	var b strings.Builder
+	printRightsizeReport(&b, rep)
+	out := b.String()
+	for _, want := range []string{
+		"Requests are the VPA's target, plus 20% for memory, and at least 10m cpu and 64Mi memory (RECOMMENDED is the VPA's target).",
+		"RECOMMENDED",
+		"489Mi",
+		"prod, namespace shop (upper bound 4.1x the target): checkout/server",
+		"2 request(s) to change",
+		"; limits: 1 raised",
+		"; 1 container(s) recommended from little history",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+}
