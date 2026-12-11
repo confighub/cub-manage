@@ -24,7 +24,8 @@ func NewCommand() *cobra.Command {
 		Short: "RBAC: Roles, ClusterRoles, their bindings, and ServiceAccounts",
 		Long: `rbac manages Kubernetes RBAC -- Role, ClusterRole, RoleBinding,
 ClusterRoleBinding and ServiceAccount -- across the fleet: inventory, effective
-access ('who-can', and its inverse 'access'), hygiene findings, and edits to
+access ('who-can', and its inverse 'access'), the Secrets and ConfigMaps a
+cluster has and what reads them ('objects'), hygiene findings, and edits to
 roles and bindings: the rbac-* profiles, applied to one Unit with
 'cub manage profile apply' or across the fleet with 'fleet-edit'.
 
@@ -38,6 +39,7 @@ command's subject.
 	kit.AddReadCommands(cmd,
 		newSnapshotCmd(),
 		newListCmd(),
+		newObjectsCmd(),
 		newWhoCanCmd(),
 		newAccessCmd(),
 		newFindingsCmd(),

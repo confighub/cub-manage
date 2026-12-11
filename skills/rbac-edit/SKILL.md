@@ -2,7 +2,7 @@
 name: rbac-edit
 description: 'Change one Unit''s RBAC: add or remove a verb, resource or subject, or narrow a ClusterRole, such as taking away cluster-wide Secret read and granting it in one namespace. Not for many Units at once (rbac-fleet) or finding what to change (rbac-findings).'
 phase: act
-allowed-tools: Bash(cub manage rbac --help) Bash(cub manage rbac * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage rbac snapshot *) Bash(cub manage rbac list *) Bash(cub unit data *) Bash(cub unit get *) Bash(cub manage profile list *) Bash(cub manage profile install *) Bash(cub manage profile apply *) Bash(cub resource list *) Bash(cub unit create *)
+allowed-tools: Bash(cub manage rbac --help) Bash(cub manage rbac * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage rbac snapshot *) Bash(cub manage rbac list *) Bash(cub manage rbac objects) Bash(cub manage rbac objects *) Bash(cub unit data *) Bash(cub unit get *) Bash(cub manage profile list *) Bash(cub manage profile install *) Bash(cub manage profile apply *) Bash(cub resource list *) Bash(cub unit create *)
 ---
 
 # rbac-edit
@@ -61,8 +61,9 @@ This is the safe write path for RBAC: structured edits instead of hand-editing Y
 
 To replace a ClusterRole's cluster-wide access with access in one namespace:
 
-1. Find what depends on it. `cub resource list --where "<condition>"` searches the resources of every Unit in one request, for example the objects carrying a label a sidecar watches (`Data.metadata.labels.grafana_datasource = '1'`) or every Secret (`ResourceType = 'v1/Secret'`); reading each Unit's data in turn takes far longer.
-   - **ConfigHub holds what is declared, not everything on the cluster.** Some objects are created on the cluster by another resource, and only that resource is in ConfigHub: an ExternalSecret creates a Secret with the labels of `spec.target.template.metadata.labels`, a SealedSecret one with `spec.template.metadata.labels`, a cert-manager Certificate one with `spec.secretTemplate.labels`. Search for those generators too (`ResourceType LIKE 'external-secrets.io/%'`, `ResourceType LIKE 'bitnami.com/%'`, `ResourceType LIKE 'cert-manager.io/%'`), and for their template labels, before concluding that nothing reads a kind of object.
+1. Find what depends on it. **`cub manage rbac objects --kind Secret`** (or `ConfigMap`) lists every cluster's objects of that kind in one request, with the workloads that read each: by name, in a volume or env, or by label, through a k8s-sidecar container (READ BY). Narrow it with `--cluster`, `--namespace`, `--label KEY=VALUE`; `--unread` lists what nothing in ConfigHub reads. Reading each Unit's data in turn takes far longer.
+   - **ConfigHub holds what is declared, not everything on the cluster.** Some objects are created on the cluster by another resource, and only that resource is in ConfigHub: an ExternalSecret creates a Secret with the labels of `spec.target.template.metadata.labels`, a SealedSecret one with `spec.template.metadata.labels`, a cert-manager Certificate one with `spec.secretTemplate.labels`. `rbac objects` lists those too, with CREATED BY naming the generator. Generators of other kinds it does not know; `cub resource list --where "<condition>"` searches every Unit's resources for them.
+   - Programs other than k8s-sidecar that read objects through the API are not seen; `cub manage rbac who-can list secrets` lists who may.
 2. Remove the resource from the ClusterRole with `rbac-remove-resource`.
 3. Grant it in the namespace with a Role and a RoleBinding to the same subject, as a new Unit in the Space holding the ClusterRole: `cub unit create --space <space> <unit> role.yaml --change-desc "…"`. The Unit is released to its Space's release Target, as the command prints.
 4. Write both with the same `--change-desc`, and check each variant: a namespace or label that differs between clusters needs its own grant.

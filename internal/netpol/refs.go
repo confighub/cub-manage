@@ -15,6 +15,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/confighub/cub-manage/internal/kit/podrefs"
 )
 
 // Flow is a connection a workload makes to another, because a resource says it
@@ -79,15 +81,7 @@ func (ic *ingressController) runs(w *WorkloadEntity) bool {
 }
 
 // imageRepository is an image reference without its tag or digest.
-func imageRepository(image string) string {
-	if i := strings.Index(image, "@"); i >= 0 {
-		image = image[:i]
-	}
-	if i := strings.LastIndex(image, ":"); i > strings.LastIndex(image, "/") {
-		image = image[:i]
-	}
-	return image
-}
+func imageRepository(image string) string { return podrefs.ImageRepository(image) }
 
 // RouteFlows are the flows a cluster's routes say its ingress controllers make:
 // from the controller serving each route to the pods of each Service it names,

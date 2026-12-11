@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/confighub/cub-manage/internal/kit/podrefs"
 )
 
 // ResourceOrigin records where a resource came from in ConfigHub. Clusters are
@@ -625,60 +627,18 @@ func containerConfigText(podSpec map[string]any) []string {
 // podConfigMaps are the ConfigMaps a pod reads: those its volumes mount,
 // directly or projected, and those its containers' env reads.
 func podConfigMaps(podSpec map[string]any) []string {
-	var out []string
-	add := func(name string) {
-		if name != "" && !slices.Contains(out, name) {
-			out = append(out, name)
-		}
-	}
-	for _, v := range asRecords(podSpec["volumes"]) {
-		add(firstString(nestedRecord(v, "configMap")["name"]))
-		for _, src := range asRecords(nestedRecord(v, "projected")["sources"]) {
-			add(firstString(nestedRecord(src, "configMap")["name"]))
-		}
-	}
-	for _, c := range allContainers(podSpec) {
-		for _, e := range asRecords(c["envFrom"]) {
-			add(firstString(nestedRecord(e, "configMapRef")["name"]))
-		}
-		for _, e := range asRecords(c["env"]) {
-			add(firstString(nestedRecord(e, "valueFrom", "configMapKeyRef")["name"]))
-		}
-	}
-	return out
+	return podrefs.NamedIn(podSpec).ConfigMaps
 }
-
-// k8sSidecarImage is the repository of kiwigrid's k8s-sidecar, which finds
-// ConfigMaps by label through the Kubernetes API and writes them to a volume,
-// as Grafana's chart uses it for datasources and dashboards.
-const k8sSidecarImage = "k8s-sidecar"
 
 // sidecarDiscoveries are the ConfigMaps a pod's k8s-sidecar containers find,
 // from their LABEL, LABEL_VALUE, NAMESPACE and RESOURCE settings. A sidecar
 // finding only Secrets finds no ConfigMap.
 func sidecarDiscoveries(podSpec map[string]any) []ConfigMapDiscovery {
 	var out []ConfigMapDiscovery
-	for _, c := range allContainers(podSpec) {
-		repo := imageRepository(firstString(c["image"]))
-		if repo != k8sSidecarImage && !strings.HasSuffix(repo, "/"+k8sSidecarImage) {
-			continue
+	for _, d := range podrefs.Discoveries(podSpec) {
+		if d.ConfigMaps {
+			out = append(out, ConfigMapDiscovery{Container: d.Container, Label: d.Label, Value: d.Value, Namespaces: d.Namespaces})
 		}
-		env := map[string]string{}
-		for _, e := range asRecords(c["env"]) {
-			if v, ok := asString(e["value"]); ok {
-				env[firstString(e["name"])] = v
-			}
-		}
-		if env["LABEL"] == "" || strings.EqualFold(env["RESOURCE"], "secret") {
-			continue
-		}
-		d := ConfigMapDiscovery{Container: firstString(c["name"]), Label: env["LABEL"], Value: env["LABEL_VALUE"]}
-		for _, ns := range strings.Split(env["NAMESPACE"], ",") {
-			if ns = strings.TrimSpace(ns); ns != "" {
-				d.Namespaces = append(d.Namespaces, ns)
-			}
-		}
-		out = append(out, d)
 	}
 	return out
 }
