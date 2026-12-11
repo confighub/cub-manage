@@ -11,12 +11,14 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"slices"
 	"sort"
 	"strings"
 	"text/tabwriter"
 
 	"github.com/spf13/cobra"
+	"k8s.io/apimachinery/pkg/api/resource"
 
 	"github.com/confighub/sdk/core/cubapi"
 	api "github.com/confighub/sdk/core/function/api"
@@ -100,16 +102,40 @@ type declaringSpace struct {
 	VPAs       int               `json:"vpas"`
 }
 
+// rightsizeSizing is how the requests are made from the recommendations.
+type rightsizeSizing struct {
+	Use                   string `json:"use"`
+	MemoryHeadroomPercent int    `json:"memoryHeadroomPercent"`
+	MinCPU                string `json:"minCPU,omitempty"`
+	MinMemory             string `json:"minMemory,omitempty"`
+}
+
+// historyRow is a container whose recommendation rests on little history: its
+// upper bound is more than autoscale.LittleHistorySpread times its target.
+type historyRow struct {
+	Cluster   string `json:"cluster"`
+	Namespace string `json:"namespace,omitempty"`
+	Workload  string `json:"workload"`
+	Container string `json:"container"`
+	Resource  string `json:"resource"`
+	// UpperToTarget is how many times its target the resource's upper bound is.
+	UpperToTarget float64 `json:"upperToTarget"`
+}
+
 type rightsizeReport struct {
-	Changes []rightsizeRow `json:"changes"`
+	Sizing  rightsizeSizing `json:"sizing"`
+	Changes []rightsizeRow  `json:"changes"`
 	// MonthlySaving is the changes' saving a month at the minimum replicas.
 	MonthlySaving float64 `json:"monthlySaving"`
 	// Withheld are the changes a guard on the request kept the write from making,
 	// or on a dry run would: the reason the guard records outranks the
 	// recommendation until someone clears it.
-	Withheld []rightsizeRow  `json:"withheld,omitempty"`
-	Runtime  []runtimeRow    `json:"runtime,omitempty"`
-	Skipped  []rightsizeSkip `json:"skipped,omitempty"`
+	Withheld []rightsizeRow `json:"withheld,omitempty"`
+	// LittleHistory are the changed containers whose recommendations rest on little
+	// history, which a reviewer should know before trusting them.
+	LittleHistory []historyRow    `json:"littleHistory,omitempty"`
+	Runtime       []runtimeRow    `json:"runtime,omitempty"`
+	Skipped       []rightsizeSkip `json:"skipped,omitempty"`
 	// OutOfScope counts the observed VPAs declared by Units the filter leaves out.
 	OutOfScope int `json:"outOfScope,omitempty"`
 	// DeclaredIn are the Spaces declaring the observed VPAs, and their namespaces, when the
@@ -134,7 +160,8 @@ type unitEdit struct {
 func newRightsizeCmd() *cobra.Command {
 	var output, use, clusterFilter, namespaceFilter string
 	var resources []string
-	var tolerance int
+	var tolerance, memoryHeadroom int
+	var minCPU, minMemory string
 	var limitFactor float64
 	var limits string
 	var includeScaled bool
@@ -156,13 +183,24 @@ target, and the target's containers. Make a VPA for a workload with
 'ensure-vpa', whose update mode Off leaves the requests to this command.
 
 Requests are set to the recommendation's target, or with --use upperBound to its
-upper bound, rounded up to whole millicores and whole Mi. A request within
---tolerance percent of the recommendation is left as it is. --resources
-narrows the change to cpu or memory.
+upper bound, rounded up to whole millicores and whole Mi. The target is the
+usage the recommender expects, and memory is not compressible, so memory
+requests get --memory-headroom percent more (20 by default; none with
+--use upperBound, whose margin is already in it). No request is set below
+--min-cpu (10m) or --min-memory (64Mi). A request within --tolerance percent
+of the new request is left as it is. --resources narrows the change to cpu or
+memory. The table shows each recommendation next to the request made from it.
+
+The recommender widens its upper bound while it has seen little usage, to about
+twice the target after a day. A changed container whose upper bound is more than
+twice its target is listed as resting on little history: check it again later,
+or size it with --use upperBound.
 
 Limits are left as they are (--limits keep, the default): what a container
 reserves, and costs, is its requests, and a lower limit buys only OOM kills and
-throttling. A limit below the new request is raised to it. --limits ratio keeps
+throttling. A limit below the new request is raised to it, and a memory limit
+the new request would take more than 80% of is raised so that it takes 80%.
+The summary counts the limits raised. --limits ratio keeps
 each limit's ratio to its request, as the VPA itself does, and --limit-factor
 sets every limit to the request times the factor; with either, a memory limit
 is not lowered below the VPA's upper bound. A container with no limit is given
@@ -197,7 +235,8 @@ from its base does not overwrite them; --guard records other reasons instead.
 A request held by a guard the change is not cleared for, such as one recording
 that another team sizes the workload, is not written: it is reported as held by
 guards, on a dry run as on a commit, and its saving is not counted. Clear the
-guard only when its reason no longer holds.
+guard only when its reason no longer holds. A Unit whose every request is held
+is not written at all, so it gets no Revision.
 Scope the workloads with --where and the shorthand flags, --cluster and
 --namespace.
 
@@ -217,10 +256,28 @@ publishes a Release.`,
 			if limits == autoscale.LimitsFactor && limitFactor == 0 {
 				return fmt.Errorf("--limits factor needs --limit-factor")
 			}
-			opts := autoscale.SizeOptions{Use: use, Resources: resources, Tolerance: float64(tolerance) / 100, Limits: limits, LimitFactor: limitFactor}
 			if use != autoscale.UseTarget && use != autoscale.UseUpperBound {
 				return fmt.Errorf("--use is %s or %s, not %q", autoscale.UseTarget, autoscale.UseUpperBound, use)
 			}
+			if use == autoscale.UseUpperBound && !cmd.Flags().Changed("memory-headroom") {
+				memoryHeadroom = 0
+			}
+			if memoryHeadroom < 0 {
+				return fmt.Errorf("--memory-headroom must not be negative")
+			}
+			minRequests := map[string]resource.Quantity{}
+			for _, m := range []struct{ flag, resource, value string }{{"--min-cpu", "cpu", minCPU}, {"--min-memory", "memory", minMemory}} {
+				if m.value == "" {
+					continue
+				}
+				q, err := resource.ParseQuantity(m.value)
+				if err != nil || q.Sign() < 0 {
+					return fmt.Errorf("%s is a quantity such as %s, not %q", m.flag, map[string]string{"cpu": "10m", "memory": "64Mi"}[m.resource], m.value)
+				}
+				minRequests[m.resource] = q
+			}
+			opts := autoscale.SizeOptions{Use: use, Resources: resources, Tolerance: float64(tolerance) / 100, Limits: limits, LimitFactor: limitFactor,
+				MemoryHeadroom: float64(memoryHeadroom) / 100, MinRequests: minRequests}
 			for _, r := range resources {
 				if r != "cpu" && r != "memory" {
 					return fmt.Errorf("--resources takes cpu and memory, not %q", r)
@@ -254,10 +311,30 @@ publishes a Release.`,
 				return err
 			}
 			rep.Filter = snap.Filter
+			rep.Sizing = rightsizeSizing{Use: use, MemoryHeadroomPercent: memoryHeadroom, MinCPU: minCPU, MinMemory: minMemory}
 			var results []*cubapi.Result
 			for _, e := range edits {
-				res, err := cub.MutateUnitYQ(cmd.Context(), client, e.expression(), cub.WhereResourceTypes(workloadResourceTypes...),
-					cubapi.Selector{Where: fmt.Sprintf("UnitID = '%s'", e.unitID)}, e.change(ch, commit))
+				uc := e.change(ch, commit)
+				mutate := func(c cubapi.Change) (*cubapi.Result, error) {
+					return cub.MutateUnitYQ(cmd.Context(), client, e.expression(), cub.WhereResourceTypes(workloadResourceTypes...),
+						cubapi.Selector{Where: fmt.Sprintf("UnitID = '%s'", e.unitID)}, c)
+				}
+				if !uc.DryRun() {
+					// A write that changes nothing, because guards hold every request in the
+					// Unit, still records a Revision of the conflicts, which reads as a change
+					// to a workload that was left alone. Preview it, and write only a change.
+					preview := uc
+					preview.Description = ""
+					res, err := mutate(preview)
+					if err != nil {
+						return err
+					}
+					if changesNothing(res) {
+						results = append(results, res)
+						continue
+					}
+				}
+				res, err := mutate(uc)
 				if err != nil {
 					return err
 				}
@@ -285,7 +362,10 @@ publishes a Release.`,
 	commit.Bind(cmd)
 	cmd.Flags().StringVar(&use, "use", autoscale.UseTarget, "the recommendation to set requests to: target or upperBound")
 	cmd.Flags().StringSliceVar(&resources, "resources", []string{"cpu", "memory"}, "the resources to size: cpu, memory or both")
-	cmd.Flags().IntVar(&tolerance, "tolerance", 10, "leave a request within this percent of the recommendation as it is")
+	cmd.Flags().IntVar(&tolerance, "tolerance", 10, "leave a request within this percent of the new request as it is")
+	cmd.Flags().IntVar(&memoryHeadroom, "memory-headroom", 20, "percent added to the recommended memory (default none with --use upperBound)")
+	cmd.Flags().StringVar(&minCPU, "min-cpu", "10m", "the least cpu request to set")
+	cmd.Flags().StringVar(&minMemory, "min-memory", "64Mi", "the least memory request to set")
 	cmd.Flags().StringVar(&limits, "limits", autoscale.LimitsKeep, "how limits follow the new requests: keep (leave them, raising one below its request), ratio (keep each limit's ratio to its request), or factor (with --limit-factor)")
 	cmd.Flags().Float64Var(&limitFactor, "limit-factor", 0, "set each limit to the request times this factor (implies --limits factor)")
 	rates.bind(cmd)
@@ -446,6 +526,10 @@ func planRightsize(ctx context.Context, client *cubapi.Client, snap *snapshot.Sn
 			if len(changes) == 0 {
 				continue
 			}
+			if spread, res := rec.Spread(); spread > autoscale.LittleHistorySpread {
+				rep.LittleHistory = append(rep.LittleHistory, historyRow{Cluster: c.Cluster, Namespace: w.Namespace, Workload: w.Name,
+					Container: rec.Container, Resource: res, UpperToTarget: math.Round(spread*10) / 10})
+			}
 			e := edits[w.Origin.UnitID]
 			if e == nil {
 				meta := snap.Units[w.Origin.UnitID]
@@ -474,6 +558,15 @@ func planRightsize(ctx context.Context, client *cubapi.Client, snap *snapshot.Sn
 			}
 		}
 	}
+	sort.SliceStable(rep.LittleHistory, func(i, j int) bool {
+		a, b := rep.LittleHistory[i], rep.LittleHistory[j]
+		for _, p := range [][2]string{{a.Cluster, b.Cluster}, {a.Namespace, b.Namespace}, {a.Workload, b.Workload}, {a.Container, b.Container}} {
+			if p[0] != p[1] {
+				return p[0] < p[1]
+			}
+		}
+		return false
+	})
 	sort.SliceStable(rep.Changes, func(i, j int) bool {
 		a, b := rep.Changes[i], rep.Changes[j]
 		for _, p := range [][2]string{{a.Cluster, b.Cluster}, {a.Namespace, b.Namespace}, {a.Workload, b.Workload}, {a.Container, b.Container}, {a.Resource, b.Resource}} {
@@ -553,6 +646,16 @@ func (rep *rightsizeReport) separateWithheld(result write.Report) {
 	rep.Changes = kept
 }
 
+// changesNothing says whether a previewed write succeeds for every Unit and mutates none.
+func changesNothing(res *cubapi.Result) bool {
+	for _, o := range res.Outcomes {
+		if !o.Success || o.HasMutations {
+			return false
+		}
+	}
+	return true
+}
+
 func withheldKey(space, unit, resource, path string) string {
 	return space + "\x00" + unit + "\x00" + resource + "\x00" + path
 }
@@ -591,6 +694,7 @@ func (e *unitEdit) change(ch cubapi.Change, commit write.CommitFlags) cubapi.Cha
 
 func printRightsizeReport(w io.Writer, rep *rightsizeReport) {
 	if len(rep.Changes) > 0 {
+		fmt.Fprintln(w, rep.Sizing.describe()+"\n")
 		printRightsizeChanges(w, rep.Changes)
 		for _, r := range rep.Changes {
 			if r.Note != "" {
@@ -607,6 +711,11 @@ func printRightsizeReport(w io.Writer, rep *rightsizeReport) {
 			fmt.Fprintf(w, "  %s %s/%s container %s %s: %s, not %s, guarded by %s\n", r.Cluster, kit.Dash(r.Namespace), r.Workload,
 				r.Container, r.Resource, r.OldRequest, r.NewRequest, strings.Join(r.WithheldBy, ", "))
 		}
+		fmt.Fprintln(w)
+	}
+	if len(rep.LittleHistory) > 0 {
+		fmt.Fprintf(w, "Resting on little history (the upper bound is over %g times the target, as it is while the recommender\nhas seen a day of usage or less): check these again later, or size them with --use upperBound:\n", autoscale.LittleHistorySpread)
+		printLittleHistory(w, rep.LittleHistory)
 		fmt.Fprintln(w)
 	}
 	if len(rep.Runtime) > 0 {
@@ -647,8 +756,21 @@ func printRightsizeReport(w io.Writer, rep *rightsizeReport) {
 	default:
 		summary += fmt.Sprintf(", saving %s a month at the minimum replicas", dollars(rep.MonthlySaving))
 	}
+	if raised, lowered := limitMoves(rep.Changes); raised > 0 || lowered > 0 {
+		var parts []string
+		if raised > 0 {
+			parts = append(parts, fmt.Sprintf("%d raised", raised))
+		}
+		if lowered > 0 {
+			parts = append(parts, fmt.Sprintf("%d lowered", lowered))
+		}
+		summary += "; limits: " + strings.Join(parts, ", ")
+	}
 	if len(rep.Withheld) > 0 {
 		summary += fmt.Sprintf("; %d held by guards", len(rep.Withheld))
+	}
+	if len(rep.LittleHistory) > 0 {
+		summary += fmt.Sprintf("; %d container(s) recommended from little history", len(rep.LittleHistory))
 	}
 	if rep.OutOfScope > 0 {
 		summary += fmt.Sprintf("; %d observed VerticalPodAutoscaler(s) outside the filter", rep.OutOfScope)
@@ -684,7 +806,7 @@ func printRightsizeChanges(w io.Writer, changes []rightsizeRow) {
 		}
 		fmt.Fprintln(w, heading+":")
 		tw := tabwriter.NewWriter(w, 0, 2, 2, ' ', 0)
-		fmt.Fprintln(tw, "  WORKLOAD\tCONTAINER\tRESOURCE\tREQUEST\tLIMIT\tSAVING/MONTH\tUNIT")
+		fmt.Fprintln(tw, "  WORKLOAD\tCONTAINER\tRESOURCE\tRECOMMENDED\tREQUEST\tLIMIT\tSAVING/MONTH\tUNIT")
 		for _, r := range rs {
 			workload := r.Workload
 			if r.WorkloadKind != "Deployment" {
@@ -694,12 +816,88 @@ func printRightsizeChanges(w io.Writer, changes []rightsizeRow) {
 			if r.Guarded && !allGuarded {
 				unit += " (guarded)"
 			}
-			fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t%s\t%s\t%s\n", workload, r.Container, r.Resource,
+			fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", workload, r.Container, r.Resource, kit.Dash(r.Recommended),
 				fromTo(r.OldRequest, r.NewRequest), fromTo(r.OldLimit, r.NewLimit), saving(r.MonthlySaving), unit)
 		}
 		_ = tw.Flush()
 		fmt.Fprintln(w)
 	}
+}
+
+// printLittleHistory prints the containers resting on little history a line per
+// cluster and namespace, since while the recommender is new it is most of them.
+func printLittleHistory(w io.Writer, rows []historyRow) {
+	type group struct{ cluster, namespace string }
+	var groups []group
+	byGroup := map[group][]historyRow{}
+	for _, h := range rows {
+		g := group{h.Cluster, h.Namespace}
+		if _, ok := byGroup[g]; !ok {
+			groups = append(groups, g)
+		}
+		byGroup[g] = append(byGroup[g], h)
+	}
+	for _, g := range groups {
+		hs := byGroup[g]
+		names := make([]string, len(hs))
+		least, most := hs[0].UpperToTarget, hs[0].UpperToTarget
+		for i, h := range hs {
+			names[i] = h.Workload
+			if h.Container != h.Workload {
+				names[i] += "/" + h.Container
+			}
+			least, most = math.Min(least, h.UpperToTarget), math.Max(most, h.UpperToTarget)
+		}
+		spread := fmt.Sprintf("%.1fx", least)
+		if most > least {
+			spread = fmt.Sprintf("%.1f-%.1fx", least, most)
+		}
+		fmt.Fprintf(w, "  %s, namespace %s (upper bound %s the target): %s\n", g.cluster, kit.Dash(g.namespace), spread, strings.Join(names, ", "))
+	}
+}
+
+// describe says how the requests were made from the recommendations.
+func (s rightsizeSizing) describe() string {
+	which := "target"
+	if s.Use == autoscale.UseUpperBound {
+		which = "upper bound"
+	}
+	d := "Requests are the VPA's " + which
+	if s.MemoryHeadroomPercent > 0 {
+		d += fmt.Sprintf(", plus %d%% for memory", s.MemoryHeadroomPercent)
+	}
+	var floors []string
+	if s.MinCPU != "" {
+		floors = append(floors, s.MinCPU+" cpu")
+	}
+	if s.MinMemory != "" {
+		floors = append(floors, s.MinMemory+" memory")
+	}
+	if len(floors) > 0 {
+		d += ", and at least " + strings.Join(floors, " and ")
+	}
+	return d + " (RECOMMENDED is the VPA's " + which + ")."
+}
+
+// limitMoves counts the changes that raise a limit, and those that lower one.
+func limitMoves(changes []rightsizeRow) (raised, lowered int) {
+	for _, r := range changes {
+		if r.OldLimit == "" || r.NewLimit == "" {
+			continue
+		}
+		o, err1 := resource.ParseQuantity(r.OldLimit)
+		n, err2 := resource.ParseQuantity(r.NewLimit)
+		if err1 != nil || err2 != nil {
+			continue
+		}
+		switch n.Cmp(o) {
+		case 1:
+			raised++
+		case -1:
+			lowered++
+		}
+	}
+	return raised, lowered
 }
 
 // labelList is a Space's labels as KEY=VALUE, in key order.

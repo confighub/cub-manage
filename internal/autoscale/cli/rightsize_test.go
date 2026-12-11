@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/confighub/sdk/configkit/yqkit"
+	"github.com/confighub/sdk/core/cubapi"
 	goclientnew "github.com/confighub/sdk/core/openapi/goclient-new"
 	"github.com/confighub/sdk/managerkit/write"
 
@@ -85,5 +86,55 @@ func TestSeparateWithheld(t *testing.T) {
 	}
 	if len(rep.Changes) != 2 || rep.MonthlySaving != 6 {
 		t.Fatalf("changes %+v, saving %v", rep.Changes, rep.MonthlySaving)
+	}
+}
+
+func TestPrintRightsizeReportSizingAndHistory(t *testing.T) {
+	rep := &rightsizeReport{
+		Sizing: rightsizeSizing{Use: autoscale.UseTarget, MemoryHeadroomPercent: 20, MinCPU: "10m", MinMemory: "64Mi"},
+		Changes: []rightsizeRow{
+			{Cluster: "prod", Namespace: "shop", WorkloadKind: "Deployment", Workload: "currency", Space: "shop-prod", Unit: "currency",
+				ResourceChange: autoscale.ResourceChange{Container: "server", Resource: "memory", OldRequest: "256Mi", NewRequest: "587Mi",
+					Recommended: "489Mi", OldLimit: "512Mi", NewLimit: "734Mi", Note: "limit raised to 734Mi, so the new request is at most 80% of it"}},
+			{Cluster: "prod", Namespace: "shop", WorkloadKind: "Deployment", Workload: "checkout", Space: "shop-prod", Unit: "checkout",
+				ResourceChange: autoscale.ResourceChange{Container: "server", Resource: "memory", OldRequest: "128Mi", NewRequest: "64Mi",
+					Recommended: "16Mi"}},
+		},
+		LittleHistory: []historyRow{{Cluster: "prod", Namespace: "shop", Workload: "checkout", Container: "server", Resource: "memory", UpperToTarget: 4.1}},
+	}
+	var b strings.Builder
+	printRightsizeReport(&b, rep)
+	out := b.String()
+	for _, want := range []string{
+		"Requests are the VPA's target, plus 20% for memory, and at least 10m cpu and 64Mi memory (RECOMMENDED is the VPA's target).",
+		"RECOMMENDED",
+		"489Mi",
+		"prod, namespace shop (upper bound 4.1x the target): checkout/server",
+		"2 request(s) to change",
+		"; limits: 1 raised",
+		"; 1 container(s) recommended from little history",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+}
+
+// A Unit is written only when the preview mutates it: one whose every change a
+// guard holds would otherwise get a Revision of nothing but conflicts.
+func TestChangesNothing(t *testing.T) {
+	held := goclientnew.MutationConflict{Path: "spec.template.spec.containers.?name=main.resources.requests.cpu"}
+	for _, tc := range []struct {
+		name string
+		res  cubapi.Result
+		want bool
+	}{
+		{"every request held", cubapi.Result{Outcomes: []cubapi.UnitOutcome{{Success: true, Conflicts: []goclientnew.MutationConflict{held}}}}, true},
+		{"some written, some held", cubapi.Result{Outcomes: []cubapi.UnitOutcome{{Success: true, HasMutations: true, Conflicts: []goclientnew.MutationConflict{held}}}}, false},
+		{"a failure is left for the write to report", cubapi.Result{Outcomes: []cubapi.UnitOutcome{{Success: false, Error: "denied"}}}, false},
+	} {
+		if got := changesNothing(&tc.res); got != tc.want {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }

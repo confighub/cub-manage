@@ -104,7 +104,7 @@ func TestSizeKeepsRoomForTheJavaHeap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []ResourceChange{{Container: "server", Resource: "memory", OldRequest: "400Mi", NewRequest: "200Mi", OldLimit: "600Mi", NewLimit: "512Mi",
+	want := []ResourceChange{{Container: "server", Resource: "memory", OldRequest: "400Mi", NewRequest: "200Mi", Recommended: "200Mi", OldLimit: "600Mi", NewLimit: "512Mi",
 		Note: "limit kept at 512Mi, so the JVM's -Xmx384m heap (env JAVA_TOOL_OPTIONS) is at most 75% of it"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v\nwant %+v", got, want)

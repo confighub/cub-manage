@@ -36,6 +36,35 @@ func (r Recommendation) Pick(use string) map[string]string {
 	return r.Target
 }
 
+// LittleHistorySpread is how many times its target a recommendation's upper bound
+// is, at most, before the recommendation is said to rest on little history. The
+// recommender widens the upper bound by (1 + 1/days) for the days of usage it has
+// seen, so it is about twice the target after a day or less.
+const LittleHistorySpread = 2.0
+
+// Spread is the most times its target any resource's upper bound is, and that
+// resource; 0 when no resource has both.
+func (r Recommendation) Spread() (float64, string) {
+	var most float64
+	var which string
+	for _, res := range []string{"cpu", "memory"} {
+		t, ok1 := r.Target[res]
+		u, ok2 := r.UpperBound[res]
+		if !ok1 || !ok2 {
+			continue
+		}
+		tq, err1 := resource.ParseQuantity(t)
+		uq, err2 := resource.ParseQuantity(u)
+		if err1 != nil || err2 != nil || scalar(res, tq) <= 0 {
+			continue
+		}
+		if s := scalar(res, uq) / scalar(res, tq); s > most {
+			most, which = s, res
+		}
+	}
+	return most, which
+}
+
 // ObservedVPA is a VerticalPodAutoscaler's status as copied into ConfigHub: the
 // name and namespace it has on its cluster, and its recommendations.
 type ObservedVPA struct {
@@ -86,14 +115,24 @@ type SizeOptions struct {
 	Limits string
 	// LimitFactor, for LimitsFactor, sets each limit to the new request times it.
 	LimitFactor float64
+	// MemoryHeadroom is the fraction added to the recommended memory: the target is
+	// the usage the recommender expects, and memory is not compressible.
+	MemoryHeadroom float64
+	// MinRequests are the least each resource's request is set to, after headroom.
+	MinRequests map[string]resource.Quantity
 }
+
+// MaxMemoryLimitUse is the most of a kept memory limit a new request may take:
+// one closer to its limit leaves no room for a peak, so the limit is raised.
+const MaxMemoryLimitUse = 0.8
 
 // How limits follow the new requests.
 const (
 	// LimitsKeep leaves each limit as it is: rightsizing lowers what a container
 	// reserves, which its requests decide, and a lower limit buys nothing but OOM
-	// kills and throttling. A limit below the new request, or below what a JVM's
-	// heap needs, is raised to it.
+	// kills and throttling. A limit below the new request, a memory limit the new
+	// request takes more than MaxMemoryLimitUse of, or one below what a JVM's heap
+	// needs, is raised.
 	LimitsKeep = "keep"
 	// LimitsRatio keeps each limit's ratio to its request, as the VPA itself does.
 	LimitsRatio = "ratio"
@@ -107,14 +146,18 @@ type ResourceChange struct {
 	Resource   string `json:"resource"`
 	OldRequest string `json:"oldRequest,omitempty"`
 	NewRequest string `json:"newRequest"`
-	OldLimit   string `json:"oldLimit,omitempty"`
-	NewLimit   string `json:"newLimit,omitempty"`
+	// Recommended is the recommendation the new request was made from, before
+	// headroom and minimums.
+	Recommended string `json:"recommended,omitempty"`
+	OldLimit    string `json:"oldLimit,omitempty"`
+	NewLimit    string `json:"newLimit,omitempty"`
 	// Note says why the new limit is not what the request alone would make it.
 	Note string `json:"note,omitempty"`
 }
 
 // Size returns the changes that bring a container's requests to a
-// recommendation, and for each resource left as it is, why. A JVM with a
+// recommendation, with opts' headroom and minimums, and for each resource left
+// as it is, why. A JVM with a
 // maximum heap keeps a memory limit its heap is at most JavaHeapFraction of:
 // usage at normal load says nothing of how far the heap grows.
 func Size(c Container, rec Recommendation, opts SizeOptions) (changes []ResourceChange, kept map[string]string, err error) {
@@ -126,10 +169,18 @@ func Size(c Container, rec Recommendation, opts SizeOptions) (changes []Resource
 			kept[r] = "no " + opts.Use + " recommended"
 			continue
 		}
-		newReq, err := roundUp(r, want)
+		recQ, err := resource.ParseQuantity(want)
 		if err != nil {
 			return nil, nil, fmt.Errorf("container %s: %s %s: %w", c.Name, opts.Use, r, err)
 		}
+		v := scalar(r, recQ)
+		if r == "memory" && opts.MemoryHeadroom > 0 {
+			v *= 1 + opts.MemoryHeadroom
+		}
+		if least, ok := opts.MinRequests[r]; ok && v < scalar(r, least) {
+			v = scalar(r, least)
+		}
+		newReq := parseFormatted(r, format(r, scaled(r, v)))
 		oldReqStr, oldLimStr := c.Requests[r], c.Limits[r]
 		// A container with a limit and no request is given a request equal to the
 		// limit when it is created.
@@ -156,7 +207,8 @@ func Size(c Container, rec Recommendation, opts SizeOptions) (changes []Resource
 			kept[r] = fmt.Sprintf("request %s is within %g%% of %s", effectiveReq, opts.Tolerance*100, format(r, newReq))
 			continue
 		}
-		ch := ResourceChange{Container: c.Name, Resource: r, OldRequest: oldReqStr, NewRequest: format(r, newReq), OldLimit: oldLimStr}
+		ch := ResourceChange{Container: c.Name, Resource: r, OldRequest: oldReqStr, NewRequest: format(r, newReq),
+			Recommended: format(r, recQ), OldLimit: oldLimStr}
 		switch opts.Limits {
 		case LimitsFactor:
 			ch.NewLimit = format(r, scaled(r, scalar(r, newReq)*opts.LimitFactor))
@@ -166,8 +218,14 @@ func Size(c Container, rec Recommendation, opts SizeOptions) (changes []Resource
 				ch.NewLimit = format(r, scaled(r, scalar(r, newReq)*ratio))
 			}
 		default:
-			// The limit stays, unless the new request is above it.
-			if oldLim != nil && scalar(r, newReq) > scalar(r, *oldLim) {
+			// The limit stays, unless the new request is above it, or for memory takes
+			// more of it than MaxMemoryLimitUse.
+			switch {
+			case oldLim == nil:
+			case r == "memory" && scalar(r, newReq) > scalar(r, *oldLim)*MaxMemoryLimitUse:
+				ch.NewLimit = format(r, scaled(r, scalar(r, newReq)/MaxMemoryLimitUse))
+				ch.Note = fmt.Sprintf("limit raised to %s, so the new request is at most %g%% of it", ch.NewLimit, MaxMemoryLimitUse*100)
+			case scalar(r, newReq) > scalar(r, *oldLim):
 				ch.NewLimit = format(r, newReq)
 				ch.Note = fmt.Sprintf("limit raised to %s, the new request", ch.NewLimit)
 			}
