@@ -2,7 +2,7 @@
 name: rbac-edit
 description: 'Change one Unit''s RBAC: add or remove a verb, resource or subject, or narrow a ClusterRole, such as taking away cluster-wide Secret read and granting it in one namespace. Not for many Units at once (rbac-fleet) or finding what to change (rbac-findings).'
 phase: act
-allowed-tools: Bash(cub manage rbac --help) Bash(cub manage rbac * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage rbac snapshot *) Bash(cub manage rbac list *) Bash(cub manage rbac objects) Bash(cub manage rbac objects *) Bash(cub unit data *) Bash(cub unit get *) Bash(cub manage profile list *) Bash(cub manage profile install *) Bash(cub manage profile apply *) Bash(cub resource list *) Bash(cub unit create *)
+allowed-tools: Bash(cub manage rbac --help) Bash(cub manage rbac * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage rbac snapshot *) Bash(cub manage rbac list *) Bash(cub manage rbac objects) Bash(cub manage rbac objects *) Bash(cub function get *) Bash(cub unit diff *) Bash(cub unit data *) Bash(cub unit get *) Bash(cub manage profile list *) Bash(cub manage profile install *) Bash(cub manage profile apply *) Bash(cub resource list *) Bash(cub unit create *)
 ---
 
 # rbac-edit
@@ -37,10 +37,12 @@ This is the safe write path for RBAC: structured edits instead of hand-editing Y
 
 ## The loop
 
-1. **Locate the resource.** Find the Unit (`<space>/<unit>`) and the exact role/binding name with **rbac-audit** (`cub manage rbac list --kind ... --cluster ...`). For a verb or resource edit you also need the **rule index** within the role — inspect the Unit's YAML to find it:
+1. **Locate the resource.** Find the Unit (`<space>/<unit>`) and the exact role/binding name with **rbac-audit** (`cub manage rbac list --kind ... --cluster ...`). For a verb or resource edit you also need the **rule index** within the role, in every variant you will edit. One command reads it from all of them:
    ```bash
-   cub unit data <unit> --space <space>      # read the role's rules[] to pick the index
+   cub function get --space '*' --where "Slug = '<unit>' AND Space.Slug LIKE '<prefix>-%'" \
+     get-yq 'select(.kind == "ClusterRole") | .rules | to_entries | .[] | "rule " + (.key | tostring) + ": " + (.value.resources // [] | join(",")) + " [" + (.value.verbs | join(",")) + "]"'
    ```
+   See **Reading configuration** below for reading other values.
 2. **Preview** with `--dry-run`; it prints the exact mutation diff and writes nothing:
    ```bash
    cub manage profile apply rbac-add-verb <space>/<unit> --param roleKind=ClusterRole --param role=viewer --param rule=0 --param verb=get --dry-run
@@ -68,6 +70,14 @@ To replace a ClusterRole's cluster-wide access with access in one namespace:
 3. Grant it in the namespace with a Role and a RoleBinding to the same subject, as a new Unit in the Space holding the ClusterRole: `cub unit create --space <space> <unit> role.yaml --change-desc "…"`. The Unit is released to its Space's release Target, as the command prints.
 4. Write both with the same `--change-desc`, and check each variant: a namespace or label that differs between clusters needs its own grant.
 
+## Reading configuration
+
+Read the values a decision needs, not whole Units:
+
+- **`cub function get … get-yq '<expr>'`** runs a yq expression on every Unit `--where` selects, across Spaces with `--space '*'`, and prints each answer under its `<space>/<unit>`: one command for every cluster's variant, as in the rule index above. A sidecar's settings, for example: `get-yq '.spec.template.spec.containers[] | select(.name | test("^grafana-sc")) | .name + ": " + ([.env[] | .name + "=" + (.value // "")] | join(" "))'`.
+- **`cub unit diff --space <space> <unit> --with-unit <other-space>/<unit> -o mutations`** says how one variant differs from another, field by field.
+- **`cub unit data`** prints a whole Unit. Keep it for a small Unit you need whole, such as the Role you are about to create from.
+
 ## Least privilege
 
 Least privilege is the narrowest scope that still works, not only the fewest resources:
@@ -89,7 +99,7 @@ Report what scope remains and why it could not be narrower.
 
 ## Tool boundary
 
-- Allowed: `cub manage profile apply` with an `rbac-*` profile (preview and write), `cub unit create` for a namespaced Role and RoleBinding, `cub resource list`, `cub manage profile install` / `list`, read-only inspection (`cub manage rbac list/snapshot`, `cub unit data/get`).
+- Allowed: `cub manage profile apply` with an `rbac-*` profile (preview and write), `cub unit create` for a namespaced Role and RoleBinding, `cub resource list`, `cub manage profile install` / `list`, read-only inspection (`cub manage rbac list/snapshot/objects`, `cub function get`, `cub unit diff`, `cub unit data/get`).
 - Not allowed: bypassing gates, publishing a Release, deleting Units, raw `kubectl`/hand-edited YAML.
 
 ## Stop conditions
