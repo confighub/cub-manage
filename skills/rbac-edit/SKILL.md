@@ -33,7 +33,7 @@ This is the safe write path for RBAC: structured edits instead of hand-editing Y
 
 1. `cub manage preflight` succeeds (cub installed, ConfigHub session valid). If not, ask the user to run `cub auth login` and retry.
 2. The profile library exists. It is seeded once per organization with `cub manage profile install` (re-running it brings every profile up to date). If an apply fails because the profile is not found, run `cub manage profile install` and retry; `cub manage profile list` shows each profile's parameters.
-3. The user has Edit permission on the target Unit (the write fails server-side otherwise — report the error, don't retry blindly).
+3. The user has Edit permission on the target Unit, and Use on the profile's Invocation (UseChildren on the library's Space grants every profile). The write fails server-side otherwise: an error naming the Invocation and the grant it needs is for the user to act on, so report it; don't retry it, or work around it by hand-editing the YAML.
 
 ## The loop
 
