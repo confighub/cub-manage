@@ -1,16 +1,17 @@
 ---
 name: rbac-whocan
-description: 'Who can do VERB on RESOURCE, or what a subject can do, through its bindings and roles as ConfigHub stores them. Not for the inventory (rbac-audit) or risks (rbac-findings).'
+description: 'Who can do VERB on RESOURCE, what a subject can do, through its bindings and roles as ConfigHub stores them, or what a ServiceAccount uses its access for. Not for the inventory (rbac-audit) or risks (rbac-findings).'
 phase: verify
-allowed-tools: Bash(cub manage rbac --help) Bash(cub manage rbac * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage rbac who-can *) Bash(cub manage rbac access *)
+allowed-tools: Bash(cub manage rbac --help) Bash(cub manage rbac * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage rbac who-can *) Bash(cub manage rbac access *) Bash(cub manage rbac uses *)
 ---
 
 # rbac-whocan
 
-Effective-access queries over the fleet's Kubernetes RBAC, computed from the config ConfigHub holds — no cluster access required. Two directions:
+Effective-access queries over the fleet's Kubernetes RBAC, computed from the config ConfigHub holds — no cluster access required. Three questions:
 
-- **who-can** — "who can VERB RESOURCE?" → every subject, on which cluster, granted by which binding/role, in what namespace scope.
+- **who-can** — "who can VERB RESOURCE?" → every subject, on which cluster, granted by which rule and binding, in what namespace scope.
 - **access** — "what can SUBJECT do?" → every role a subject holds, fleet-wide.
+- **uses** — "what does this ServiceAccount use its access for?" → what its workloads are known to read through the Kubernetes API.
 
 This is analysis-only; it never mutates.
 
@@ -27,6 +28,7 @@ Only `cluster-admin` is credited among Kubernetes built-in ClusterRoles (its rul
 - "Who can bind/escalate/impersonate?" / "who can create clusterrolebindings?"
 - "What can SUBJECT do?" / "what roles does the ci-deployer service account hold?"
 - "Which subjects can reach secrets in payments?"
+- "Does anything running as this service account need that access?"
 
 ## Do not load for
 
@@ -55,7 +57,7 @@ cub manage rbac who-can create clusterrolebindings --api-group rbac.authorizatio
 - `--namespace` — restrict to grants effective in that namespace (ClusterRoleBindings still apply; RoleBindings only in their own namespace).
 - `--name` — honor `resourceNames` restrictions for a specific object.
 
-Each result row: cluster, subject, scope (namespace or `cluster-wide`), the role and binding, and the Unit. `cluster-admin` matches show `(builtin)`.
+Each result row: cluster, subject, scope (namespace or `cluster-wide`), the role, GRANTED BY, and the binding's Unit. GRANTED BY is the rule that grants the access: the Unit of the role that has it, the rule's index, and its resources and verbs, which is what an edit needs (**rbac-edit**). `cluster-admin` matches show `(builtin)`.
 
 ## access — "what can SUBJECT do?"
 
@@ -68,6 +70,14 @@ cub manage rbac access ServiceAccount:apps/ci-deployer    # ServiceAccount:names
 ```
 
 Subject format is `Kind:Name`, or `ServiceAccount:namespace/name` for a ServiceAccount. ServiceAccounts are matched by namespace + name. `--cluster` restricts to one cluster, and `--namespace` to the grants effective in a namespace (its own and the cluster-wide ones). To discover subject names first, use **rbac-audit** (`cub manage rbac list`).
+
+## uses — "what does this ServiceAccount use its access for?"
+
+```bash
+cub manage rbac uses <namespace>/<service account>
+```
+
+For each cluster, the workloads that run as it, and the Secrets and ConfigMaps their containers are known to look for through the Kubernetes API: where, by which setting, and what is there to find. Only containers whose settings say what they read (a k8s-sidecar's) are known; a workload without one is `not known`, which does not mean it reads nothing.
 
 ## Scoping & output
 
@@ -92,5 +102,5 @@ Read-only analysis. No mutations, no `kubectl`.
 
 ## References
 
-- `cub manage rbac who-can --help`, `cub manage rbac access --help`.
+- `cub manage rbac who-can --help`, `cub manage rbac access --help`, `cub manage rbac uses --help`.
 - Companion skills: **rbac-audit** (inventory), **rbac-findings** (hygiene).

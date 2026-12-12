@@ -39,6 +39,8 @@ type PolicyRule struct {
 	Verbs           []string `json:"verbs"`
 	ResourceNames   []string `json:"resourceNames"`
 	NonResourceURLs []string `json:"nonResourceURLs"`
+	// Index is the rule's place in its role, which an edit of the rule names.
+	Index int `json:"-"`
 }
 
 // RoleEntity is a parsed Role or ClusterRole.
@@ -151,12 +153,13 @@ func parseRules(v any) []PolicyRule {
 		return nil
 	}
 	rules := make([]PolicyRule, 0, len(arr))
-	for _, item := range arr {
+	for i, item := range arr {
 		rec, ok := asRecord(item)
 		if !ok {
 			continue
 		}
 		rules = append(rules, PolicyRule{
+			Index:           i,
 			APIGroups:       asStringArray(rec["apiGroups"]),
 			Resources:       asStringArray(rec["resources"]),
 			Verbs:           asStringArray(rec["verbs"]),

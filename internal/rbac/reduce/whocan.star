@@ -41,10 +41,10 @@ def labels_match(labels, selector):
             return False
     return True
 
-# effective_rules unions the rules of a role and, for an aggregating ClusterRole, of every
-# ClusterRole it aggregates, transitively. Starlark has no while; each pass goes one level deeper,
-# and there are at most as many levels as roles.
-def effective_rules(index, roles):
+# effective_roles is a role and, for an aggregating ClusterRole, every ClusterRole it aggregates,
+# transitively, in the cluster's order. Starlark has no while; each pass goes one level deeper, and
+# there are at most as many levels as roles.
+def effective_roles(index, roles):
     collected = {}
     pending = [index]
     for _ in range(len(roles) + 1):
@@ -60,10 +60,7 @@ def effective_rules(index, roles):
                     if candidate["kind"] == "ClusterRole" and j not in collected and labels_match(candidate["labels"], sel):
                         following.append(j)
         pending = following
-    rules = []
-    for i in collected:
-        rules.extend(roles[i]["rules"])
-    return rules
+    return [roles[i] for i in sorted(collected)]
 
 def subject_key(s):
     if "namespace" in s:
@@ -85,13 +82,21 @@ def reduce(rows):
             continue
         index = resolve_role(binding, roles)
         builtin = False
+        granted_by = []
         if index >= 0:
-            matched = False
-            for rule in effective_rules(index, roles):
-                if rule_matches(rule, q):
-                    matched = True
-                    break
-            if not matched:
+            for role in effective_roles(index, roles):
+                for rule in role["rules"]:
+                    if rule_matches(rule, q):
+                        granted_by.append({
+                            "role": role["name"],
+                            "space": role["space"],
+                            "unit": role["unit"],
+                            "rule": rule["index"],
+                            "resources": rule["resources"],
+                            "resourceNames": rule["resourceNames"],
+                            "verbs": rule["verbs"],
+                        })
+            if not granted_by:
                 continue
         elif binding["roleRef"]["name"] in BUILTIN_CLUSTER_ROLES or binding["roleRef"]["name"].startswith("system:"):
             # Of the built-in roles, only cluster-admin's rules are known.
@@ -108,7 +113,9 @@ def reduce(rows):
                 "roleRef": binding["roleRef"]["name"],
                 "roleRefKind": binding["roleRef"]["kind"],
                 "builtin": builtin,
+                "grantedBy": granted_by,
                 "binding": binding["name"],
+                "space": binding["space"],
                 "unit": binding["unit"],
             }})
     return grants

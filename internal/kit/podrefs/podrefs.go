@@ -75,6 +75,17 @@ func NamedIn(podSpec map[string]any) Named {
 	return n
 }
 
+// ServiceAccount is the name of the ServiceAccount the pod runs as.
+func ServiceAccount(podSpec map[string]any) string {
+	// serviceAccount is the deprecated alias of serviceAccountName.
+	for _, field := range []string{"serviceAccountName", "serviceAccount"} {
+		if name := str(podSpec[field]); name != "" {
+			return name
+		}
+	}
+	return "default"
+}
+
 // Containers are a pod spec's init containers and containers.
 func Containers(podSpec map[string]any) []map[string]any {
 	return append(records(podSpec["initContainers"]), records(podSpec["containers"])...)
@@ -97,6 +108,8 @@ type Discovery struct {
 	// configmap (the default), secret, or both.
 	ConfigMaps bool
 	Secrets    bool
+	// Resource is its RESOURCE setting, empty when it has none.
+	Resource string
 }
 
 // Discoveries are what the pod spec's k8s-sidecar containers find, from their
@@ -118,7 +131,7 @@ func Discoveries(podSpec map[string]any) []Discovery {
 		if env["LABEL"] == "" {
 			continue
 		}
-		d := Discovery{Container: str(c["name"]), Label: env["LABEL"], Value: env["LABEL_VALUE"]}
+		d := Discovery{Container: str(c["name"]), Label: env["LABEL"], Value: env["LABEL_VALUE"], Resource: env["RESOURCE"]}
 		switch strings.ToLower(env["RESOURCE"]) {
 		case "secret":
 			d.Secrets = true

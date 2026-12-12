@@ -203,6 +203,90 @@ func BuildObjects(resources []FleetResource) []Object {
 	return objects
 }
 
+// Use is what one container of a workload reads of one kind through the
+// Kubernetes API, or, with no Kind, a workload for which that is not known.
+type Use struct {
+	Cluster string `json:"cluster"`
+	// Space and Unit hold the workload.
+	Space     string `json:"space"`
+	Unit      string `json:"unit"`
+	Workload  string `json:"workload"` // <Kind> <namespace>/<name>
+	Container string `json:"container,omitempty"`
+	Kind      string `json:"kind,omitempty"` // Secret | ConfigMap
+	Label     string `json:"label,omitempty"`
+	// Setting is the container's setting that picks the kinds it reads.
+	Setting string `json:"setting,omitempty"`
+	// Namespaces are where it looks: ALL for every one.
+	Namespaces []string `json:"namespaces,omitempty"`
+	// Finds are the objects there for it to read.
+	Finds []Object `json:"finds,omitempty"`
+}
+
+// BuildUses lists what the workloads that run as the ServiceAccount
+// namespace/name read through the Kubernetes API, in each cluster: what access
+// granted to it serves. Only k8s-sidecar containers say what they read; a
+// workload without one is listed with no Kind.
+func BuildUses(resources []FleetResource, namespace, name string) []Use {
+	var objects []Object
+	var uses []Use
+	for _, r := range resources {
+		doc, ok := asRecord(r.Doc)
+		if !ok || r.Origin.Canonical {
+			continue
+		}
+		kind, workload, workloadNamespace, ok := ResourceMeta(doc)
+		podSpec := podrefs.Spec(kind, doc)
+		if !ok || podSpec == nil || workloadNamespace != namespace || podrefs.ServiceAccount(podSpec) != name {
+			continue
+		}
+		if objects == nil {
+			objects = BuildObjects(resources)
+		}
+		use := Use{
+			Cluster: r.Origin.Cluster, Space: r.Origin.Space, Unit: r.Origin.UnitSlug,
+			Workload: kind + " " + qualified(workloadNamespace, workload),
+		}
+		discoveries := podrefs.Discoveries(podSpec)
+		if len(discoveries) == 0 {
+			uses = append(uses, use)
+		}
+		for _, d := range discoveries {
+			for _, read := range []struct {
+				kind  string
+				reads bool
+			}{{"Secret", d.Secrets}, {"ConfigMap", d.ConfigMaps}} {
+				if !read.reads {
+					continue
+				}
+				u := use
+				u.Container, u.Kind, u.Label, u.Namespaces = d.Container, read.kind, d.Selector(), d.Namespaces
+				if d.Resource != "" {
+					u.Setting = "RESOURCE=" + d.Resource
+				}
+				if len(u.Namespaces) == 0 {
+					u.Namespaces = []string{workloadNamespace}
+				} else if slices.Contains(u.Namespaces, "ALL") {
+					u.Namespaces = []string{"ALL"}
+				}
+				for _, o := range objects {
+					if o.Cluster == u.Cluster && o.Kind == u.Kind && d.Finds(o.Labels, o.Namespace, workloadNamespace) {
+						u.Finds = append(u.Finds, o)
+					}
+				}
+				uses = append(uses, u)
+			}
+		}
+	}
+	sort.SliceStable(uses, func(i, j int) bool {
+		a, b := uses[i], uses[j]
+		if a.Cluster != b.Cluster {
+			return a.Cluster < b.Cluster
+		}
+		return a.Workload < b.Workload
+	})
+	return uses
+}
+
 func nested(rec map[string]any, keys ...string) map[string]any {
 	cur := rec
 	for _, k := range keys {

@@ -14,13 +14,17 @@ def reduce(rows):
                 break
         if not holds:
             continue
+        role = resolve_role(binding, roles)
         held.append({"Path": binding["name"], "Value": {
             "cluster": cluster,
             "roleRef": binding["roleRef"]["name"],
             "roleRefKind": binding["roleRef"]["kind"],
-            "resolved": resolve_role(binding, roles) >= 0,
+            "resolved": role >= 0,
+            "roleSpace": roles[role]["space"] if role >= 0 else "",
+            "roleUnit": roles[role]["unit"] if role >= 0 else "",
             "scope": scope_of(binding),
             "binding": binding["name"],
+            "space": binding["space"],
             "unit": binding["unit"],
         }})
     return held

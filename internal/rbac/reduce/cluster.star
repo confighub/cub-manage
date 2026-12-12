@@ -5,6 +5,7 @@ def cluster_of(rows):
     roles, bindings = [], []
     for row in rows:
         record = dict(row["Value"])
+        record["space"] = row["Origin"]["SpaceSlug"]
         record["unit"] = row["Origin"]["UnitSlug"]
         if record["kind"] in ("Role", "ClusterRole"):
             roles.append(record)

@@ -1,8 +1,8 @@
 ---
 name: rbac-edit
-description: 'Change one Unit''s RBAC: add or remove a verb, resource or subject, or narrow a ClusterRole, such as taking away cluster-wide Secret read and granting it in one namespace, in each of its variants. Not for many different Units at once (rbac-fleet) or finding what to change (rbac-findings).'
+description: 'Change one Unit''s RBAC: add or remove a verb, resource or subject, or narrow what a role grants, to fewer resources or to one namespace, in each of its variants. Not for many different Units at once (rbac-fleet) or finding what to change (rbac-findings).'
 phase: act
-allowed-tools: Bash(cub manage rbac --help) Bash(cub manage rbac * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage rbac snapshot *) Bash(cub manage rbac list *) Bash(cub manage rbac objects) Bash(cub manage rbac objects *) Bash(cub function get *) Bash(cub unit diff *) Bash(cub unit data *) Bash(cub unit get *) Bash(cub manage profile list *) Bash(cub manage profile install *) Bash(cub manage profile apply *) Bash(cub manage rbac fleet-edit *) Bash(cub function set *) Bash(cub resource list *) Bash(cub unit create *)
+allowed-tools: Bash(cub manage rbac --help) Bash(cub manage rbac * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage rbac snapshot *) Bash(cub manage rbac list *) Bash(cub manage rbac who-can *) Bash(cub manage rbac access *) Bash(cub manage rbac uses *) Bash(cub manage rbac objects) Bash(cub manage rbac objects *) Bash(cub function get *) Bash(cub unit diff *) Bash(cub unit data *) Bash(cub unit get *) Bash(cub manage profile list *) Bash(cub manage profile install *) Bash(cub manage profile apply *) Bash(cub manage rbac fleet-edit *) Bash(cub function set *) Bash(cub resource list *) Bash(cub unit create *)
 ---
 
 # rbac-edit
@@ -17,7 +17,7 @@ This is the safe write path for RBAC: structured edits instead of hand-editing Y
 
 - "Give the `viewer` ClusterRole `get` on pods" → `rbac-add-verb`.
 - "Remove the wildcard verb / drop `deletecollection` from this role" → `rbac-remove-verb`.
-- "Stop this ClusterRole reading Secrets" → `rbac-remove-resource` with `resource=secrets`; "let it read ConfigMaps too" → `rbac-add-resource`. Before removing a resource, check what uses the role: a component that still reads it gets 403s (Grafana's sidecars, for example, read Secrets unless their `RESOURCE` env var is `configmap`). If something still needs the access in one namespace, grant it there (below).
+- "This role shouldn't be able to touch Deployments" → `rbac-remove-resource` with `resource=deployments`; "let it read ConfigMaps too" → `rbac-add-resource`. Before removing access, see what uses it: a component that still does gets 403s (**Narrowing a cluster-wide grant to one namespace**, step 1).
 - "Add the `oncall` group to the `admins` binding" → `rbac-add-subject`.
 - "Revoke `alice` from `breakglass`" → `rbac-remove-subject`; "remove the `ci` service account" → `rbac-remove-service-account`.
 
@@ -37,9 +37,11 @@ This is the safe write path for RBAC: structured edits instead of hand-editing Y
 
 ## The loop
 
-1. **Locate the resource.** Find the Unit (`<space>/<unit>`) and the exact role/binding name with **rbac-audit** (`cub manage rbac list --kind ... --cluster ...`). For a verb or resource edit you also need the **rule index** within the role, in every variant you will edit. One command reads it from all of them:
+The commands below are complete as written; read a command's `--help` only for something they don't show.
+
+1. **Locate the resource.** `cub manage rbac who-can <verb> <resource>` names all an edit of a rule needs, in every cluster: GRANTED BY is the role's `<space>/<unit>`, the **rule index** within the role, and the rule's resources and verbs. `cub manage rbac access <subject>` names the Units of a subject's roles and bindings. For a role you know only by name, use `cub manage rbac list --kind ... --cluster ...`, and read its rules from every variant at once:
    ```bash
-   cub function get --space '*' --where "Slug = '<unit>' AND Space.Slug LIKE '<prefix>-%'" \
+   cub function get --space '*' --resource-type rbac.authorization.k8s.io/v1/ClusterRole --where "Slug = '<unit>' AND Space.Slug LIKE '<prefix>-%'" \
      get-yq 'select(.kind == "ClusterRole") | .rules | to_entries | .[] | "rule " + (.key | tostring) + ": " + (.value.resources // [] | join(",")) + " [" + (.value.verbs | join(",")) + "]"'
    ```
    See **Reading configuration** below for reading other values.
@@ -47,7 +49,7 @@ This is the safe write path for RBAC: structured edits instead of hand-editing Y
    ```bash
    cub manage profile apply rbac-add-verb <space>/<unit> --param roleKind=ClusterRole --param role=viewer --param rule=0 --param verb=get --dry-run
    cub manage profile apply rbac-remove-verb <space>/<unit> --param roleKind=ClusterRole --param role=admin --param rule=0 --param 'verb=*' --dry-run
-   cub manage profile apply rbac-remove-resource <space>/<unit> --param roleKind=ClusterRole --param role=grafana --param rule=0 --param resource=secrets --dry-run
+   cub manage profile apply rbac-remove-resource <space>/<unit> --param roleKind=ClusterRole --param role=deployer --param rule=1 --param resource=jobs --dry-run
    cub manage profile apply rbac-add-subject <space>/<unit> --param bindingKind=ClusterRoleBinding --param binding=viewers --param subjectKind=Group --param subject=oncall --dry-run
    cub manage profile apply rbac-remove-service-account <space>/<unit> --param bindingKind=RoleBinding --param binding=rb --param namespace=apps --param serviceAccount=ci --dry-run
    ```
@@ -63,10 +65,11 @@ This is the safe write path for RBAC: structured edits instead of hand-editing Y
 
 To replace a ClusterRole's cluster-wide access with access in one namespace:
 
-1. Find what depends on it. **`cub manage rbac objects --kind Secret`** (or `ConfigMap`) lists every cluster's objects of that kind in one request, with the workloads that read each: by name, in a volume or env, or by label, through a k8s-sidecar container (READ BY). Narrow it with `--cluster`, `--namespace`, `--label KEY=VALUE`; `--unread` lists what nothing in ConfigHub reads. Reading each Unit's data in turn takes far longer.
-   - **ConfigHub holds what is declared, not everything on the cluster.** Some objects are created on the cluster by another resource, and only that resource is in ConfigHub: an ExternalSecret creates a Secret with the labels of `spec.target.template.metadata.labels`, a SealedSecret one with `spec.template.metadata.labels`, a cert-manager Certificate one with `spec.secretTemplate.labels`. `rbac objects` lists those too, with CREATED BY naming the generator. Generators of other kinds it does not know; `cub resource list --where "<condition>"` searches every Unit's resources for them.
-   - Programs other than k8s-sidecar that read objects through the API are not seen; `cub manage rbac who-can list secrets` lists who may.
-2. Remove the resource from the ClusterRole with `rbac-remove-resource`, in every variant at once with `fleet-edit --where`. Change what read it, such as a sidecar's `RESOURCE` env var, with `cub function set --where` in the same way.
+1. Find what depends on it. **`cub manage rbac uses <namespace>/<service account>`** lists, for every cluster, the Secrets and ConfigMaps the ServiceAccount's containers look for through the Kubernetes API, where they look, the setting that says so, and what is there to find.
+   - It sees only containers whose settings say what they read (a k8s-sidecar's). For a workload listed as `not known`, its documentation or owner has to say; report it as an assumption if you can't find out.
+   - Objects a pod names in its volumes or env take no RBAC access, since the kubelet reads them. **`cub manage rbac objects --kind Secret`** lists every cluster's, with both kinds of reader; one command covers every label and cluster.
+   - ConfigHub holds what is declared. Secrets that an ExternalSecret, a SealedSecret or a cert-manager Certificate creates on the cluster are listed too, with CREATED BY; generators of other kinds are not known, and `cub resource list --where "<condition>"` searches every Unit's resources for them.
+2. Remove the resource from the role with `rbac-remove-resource`, in every variant at once with `fleet-edit --where`. A container that still looks for it gets errors, even if there is nothing to find: where nothing is, change the container's setting in the same way, with `cub function set --where`. Where something is, keep the access, in the namespaces it looks in (step 3).
 3. Grant it in the namespace with a Role and a RoleBinding to the same subject, as a new Unit in the Space holding the ClusterRole: `cub unit create --space <space> <unit> role.yaml --change-desc "…"`. Like an edit, it is not released: a release of the Space delivers it to the Space's release Target, which the command names.
 4. Write both with the same `--change-desc`, and check each variant: a namespace or label that differs between clusters needs its own grant.
 
@@ -77,12 +80,12 @@ When the same edit goes to a Unit in several Spaces, such as each cluster's vari
 - **A profile**: `cub manage rbac fleet-edit --profile <profile> --where …` applies it to every Unit `--where` selects:
   ```bash
   cub manage rbac fleet-edit --profile rbac-remove-resource --where "Slug = '<unit>' AND Space.Slug LIKE '<prefix>-%'" \
-    --param roleKind=ClusterRole --param role=<role> --param rule=0 --param resource=secrets --dry-run
+    --param roleKind=ClusterRole --param role=<role> --param rule=<index> --param resource=<resource> --dry-run
   ```
-  then the same with `--change-desc "…"` in place of `--dry-run`. Its parameters are the same for every Unit, so check first that the rule index is too (the rule index read in step 1 of **The loop** shows it for each variant); a variant where it differs gets its own `profile apply`.
+  then the same with `--change-desc "…"` in place of `--dry-run`. Its parameters are the same for every Unit, so check first that the rule index is too (step 1 of **The loop** shows it for each variant); a variant where it differs gets its own `profile apply`.
 - **A function**, such as setting a container's env var: `cub function set --where …` runs it on every Unit `--where` selects, in every Space when `--space` is left out:
   ```bash
-  cub function set --where "Slug = '<unit>' AND Space.Slug LIKE '<prefix>-%'" --dry-run -o mutations set-env <container> RESOURCE=configmap
+  cub function set --where "Slug = '<unit>' AND Space.Slug LIKE '<prefix>-%'" --dry-run -o mutations set-env <container> <NAME>=<value>
   ```
   then with `--change-desc "…"` in place of `--dry-run -o mutations`.
 
@@ -92,7 +95,7 @@ A variant that needs something different is left out with another clause, `AND S
 
 Read the values a decision needs, not whole Units:
 
-- **`cub function get … get-yq '<expr>'`** runs a yq expression on every Unit `--where` selects, across Spaces with `--space '*'`, and prints each answer under its `<space>/<unit>`: one command for every cluster's variant, as in the rule index above. A sidecar's settings, for example: `get-yq '.spec.template.spec.containers[] | select(.name | test("^grafana-sc")) | .name + ": " + ([.env[] | .name + "=" + (.value // "")] | join(" "))'`.
+- **`cub function get … get-yq '<expr>'`** runs a yq expression on every Unit `--where` selects, across Spaces with `--space '*'`, and prints each answer under its `<space>/<unit>`: one command for every cluster's variant. Add `--resource-type <apiVersion>/<kind>`, which leaves out the Units that hold no such resource; without it each of them prints an empty answer. A container's env, for example: `--resource-type apps/v1/Deployment … get-yq '.spec.template.spec.containers[] | select(.name == "<container>") | .env'`.
 - **`cub unit diff --space <space> <unit> --with-unit <other-space>/<unit> -o mutations`** says how one variant differs from another, field by field.
 - **`cub unit data`** prints a whole Unit. Keep it for a small Unit you need whole, such as the Role you are about to create from.
 
@@ -109,7 +112,7 @@ Report what scope remains and why it could not be narrower.
 ## Profiles & parameters
 
 - `rbac-add-verb` / `rbac-remove-verb`: `roleKind` (Role|ClusterRole), `role`, `rule` (index), `verb`.
-- `rbac-add-resource` / `rbac-remove-resource`: `roleKind`, `role`, `rule` (index), `resource` (e.g. `secrets`). A removal leaves a rule with no `resources` (a `nonResourceURLs` rule) unchanged.
+- `rbac-add-resource` / `rbac-remove-resource`: `roleKind`, `role`, `rule` (index), `resource` (e.g. `configmaps`). A removal leaves a rule with no `resources` (a `nonResourceURLs` rule) unchanged.
 - `rbac-add-subject` / `rbac-remove-subject`: `bindingKind` (RoleBinding|ClusterRoleBinding), `binding`, `subjectKind` (User|Group), `subject`.
 - `rbac-add-service-account` / `rbac-remove-service-account`: `bindingKind`, `binding`, `namespace`, `serviceAccount`.
 - Every parameter is required. The adds are idempotent (no duplicates).
@@ -117,7 +120,7 @@ Report what scope remains and why it could not be narrower.
 
 ## Tool boundary
 
-- Allowed: `cub manage profile apply` and `cub manage rbac fleet-edit` with an `rbac-*` profile (preview and write), `cub function set` for a setting of what used the access (preview and write), `cub unit create` for a namespaced Role and RoleBinding, `cub resource list`, `cub manage profile install` / `list`, read-only inspection (`cub manage rbac list/snapshot/objects`, `cub function get`, `cub unit diff`, `cub unit data/get`).
+- Allowed: `cub manage profile apply` and `cub manage rbac fleet-edit` with an `rbac-*` profile (preview and write), `cub function set` for a setting of what used the access (preview and write), `cub unit create` for a namespaced Role and RoleBinding, `cub resource list`, `cub manage profile install` / `list`, read-only inspection (`cub manage rbac list/snapshot/who-can/access/uses/objects`, `cub function get`, `cub unit diff`, `cub unit data/get`).
 - Not allowed: bypassing gates, publishing a Release, deleting Units, raw `kubectl`/hand-edited YAML.
 
 ## Stop conditions

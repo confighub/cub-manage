@@ -29,7 +29,9 @@ func newWhoCanCmd() *cobra.Command {
 		Use:   "who-can <verb> <resource>",
 		Short: "Find every subject that can perform an action, fleet-wide",
 		Long: `who-can answers "who can VERB RESOURCE?" across the fleet, with provenance:
-the cluster, the granting binding and role, and the namespace scope.
+the cluster, the binding, the namespace scope, and the rule that grants it --
+the role's Unit, the rule's index in the role, and what the rule allows -- which
+is what an edit of the rule names ('cub manage rbac fleet-edit --help').
 
 RESOURCE may include a subresource (e.g. pods/log). Use --api-group for
 non-core groups (e.g. --api-group apps for deployments), --cluster to one cluster,
@@ -94,7 +96,7 @@ func sortGrantRows(rows []grantRow) []grantRow {
 
 func printGrantTable(cmd *cobra.Command, rows []grantRow) {
 	tw := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 2, 2, ' ', 0)
-	fmt.Fprintln(tw, "CLUSTER\tSUBJECT\tSCOPE\tROLE\tBINDING\tUNIT")
+	fmt.Fprintln(tw, "CLUSTER\tSUBJECT\tSCOPE\tROLE\tGRANTED BY\tBINDING UNIT")
 	for _, r := range rows {
 		scope := r.Scope
 		if scope == "" {
@@ -104,10 +106,31 @@ func printGrantTable(cmd *cobra.Command, rows []grantRow) {
 		if r.Builtin {
 			role += " (builtin)"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", r.Cluster, r.Subject, scope, role, r.Binding, r.Unit)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", r.Cluster, r.Subject, scope, role, grantedByLabel(r.GrantedBy), kit.UnitLabel(r.Space, r.Unit))
 	}
 	_ = tw.Flush()
 	kit.Fprintln(cmd.OutOrStdout(), fmt.Sprintf("\n%d grants", len(rows)))
+}
+
+// grantedByLabel is the rules that grant an access, each as its role's Unit, its index and what it
+// allows. A rule can list dozens of resources; the first few say what kind of rule it is.
+func grantedByLabel(rules []reduce.GrantingRule) string {
+	const most = 4
+	labels := make([]string, len(rules))
+	for i, r := range rules {
+		resources := r.Resources
+		more := ""
+		if len(resources) > most {
+			more = fmt.Sprintf(",+%d", len(resources)-most)
+			resources = resources[:most]
+		}
+		labels[i] = fmt.Sprintf("%s rule %d: %s%s [%s]", kit.UnitLabel(r.Space, r.Unit), r.Rule,
+			strings.Join(resources, ","), more, strings.Join(r.Verbs, ","))
+		if len(r.ResourceNames) > 0 {
+			labels[i] += " named " + strings.Join(r.ResourceNames, ",")
+		}
+	}
+	return kit.Dash(strings.Join(labels, "; "))
 }
 
 // --- access (inverse query) ---
@@ -129,7 +152,8 @@ SUBJECT is "Kind:Name", or "ServiceAccount:namespace/name" for a ServiceAccount:
   ServiceAccount:apps/ci-deployer
 
 --cluster narrows the list to one cluster, and --namespace to the grants effective
-in a namespace: its own and the cluster-wide ones.`,
+in a namespace: its own and the cluster-wide ones. What a ServiceAccount's
+workloads use its access for is 'uses'.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			subject, err := parseSubjectRef(args[0])
@@ -220,7 +244,7 @@ func subjectGrantRows(grants []subjectGrantRow, namespace string) []subjectGrant
 
 func printSubjectGrantTable(cmd *cobra.Command, rows []subjectGrantRow) {
 	tw := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 2, 2, ' ', 0)
-	fmt.Fprintln(tw, "CLUSTER\tROLE\tKIND\tSCOPE\tBINDING\tUNIT")
+	fmt.Fprintln(tw, "CLUSTER\tROLE\tKIND\tSCOPE\tROLE UNIT\tBINDING UNIT")
 	for _, r := range rows {
 		scope := r.Scope
 		if scope == "" {
@@ -230,7 +254,8 @@ func printSubjectGrantTable(cmd *cobra.Command, rows []subjectGrantRow) {
 		if !r.Resolved {
 			role += " (unresolved)"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", r.Cluster, role, r.RoleRefKind, scope, r.Binding, r.Unit)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", r.Cluster, role, r.RoleRefKind, scope,
+			kit.UnitLabel(r.RoleSpace, r.RoleUnit), kit.UnitLabel(r.Space, r.Unit))
 	}
 	_ = tw.Flush()
 	kit.Fprintln(cmd.OutOrStdout(), fmt.Sprintf("\n%d grants", len(rows)))

@@ -143,13 +143,24 @@ func labelsMatch(labels, selector map[string]string) bool {
 	return true
 }
 
-// EffectiveRules returns the effective rules of a role. For aggregated
-// ClusterRoles, the API server's controller unions the rules of every
-// ClusterRole matching any selector; aggregated roles can themselves aggregate,
-// so iterate to a fixed point.
+// EffectiveRules returns the effective rules of a role: those of its
+// EffectiveRoles.
 func EffectiveRules(role *RoleEntity, cluster *ClusterRbac) []PolicyRule {
+	var rules []PolicyRule
+	for _, r := range EffectiveRoles(role, cluster) {
+		rules = append(rules, r.Rules...)
+	}
+	return rules
+}
+
+// EffectiveRoles returns the roles whose rules a role grants, in the cluster's
+// order: the role, and for an aggregated ClusterRole every one it aggregates.
+// The API server's controller unions the rules of every ClusterRole matching
+// any selector; aggregated roles can themselves aggregate, so iterate to a
+// fixed point.
+func EffectiveRoles(role *RoleEntity, cluster *ClusterRbac) []*RoleEntity {
 	if len(role.AggregationSelectors) == 0 {
-		return role.Rules
+		return []*RoleEntity{role}
 	}
 
 	collected := map[*RoleEntity]bool{}
@@ -177,11 +188,13 @@ func EffectiveRules(role *RoleEntity, cluster *ClusterRbac) []PolicyRule {
 		}
 	}
 
-	var rules []PolicyRule
-	for r := range collected {
-		rules = append(rules, r.Rules...)
+	var roles []*RoleEntity
+	for _, r := range cluster.Roles {
+		if collected[r] {
+			roles = append(roles, r)
+		}
 	}
-	return rules
+	return roles
 }
 
 // builtinClusterRoles are ClusterRoles Kubernetes ships in every cluster; they

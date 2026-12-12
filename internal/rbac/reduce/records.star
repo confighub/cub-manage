@@ -16,11 +16,13 @@ def rules_of(v):
     if type(v) != "list":
         return []
     return [{
+        # The rule's place in the role, which an edit of the rule names.
+        "index": i,
         "apiGroups": strings(rule.get("apiGroups")),
         "resources": strings(rule.get("resources")),
         "verbs": strings(rule.get("verbs")),
         "resourceNames": strings(rule.get("resourceNames")),
-    } for rule in v if type(rule) == "dict"]
+    } for i, rule in enumerate(v) if type(rule) == "dict"]
 
 def aggregation_selectors(v):
     if type(v) != "dict" or type(v.get("clusterRoleSelectors")) != "list":

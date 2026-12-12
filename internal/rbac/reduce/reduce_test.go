@@ -159,6 +159,7 @@ func runLocally(t *testing.T, reducer api.FunctionInvocation) api.AttributeValue
 			}) {
 				rows = append(rows, api.Row{AttributeValue: value, Origin: api.RowOrigin{
 					UnitSlug:    unitSlug(cluster, i),
+					SpaceSlug:   "rbac-" + cluster,
 					UnitLabels:  map[string]string{},
 					SpaceLabels: map[string]string{},
 					TargetID:    &targetID,
@@ -192,7 +193,7 @@ func goClusters() map[string]*rbac.ClusterRbac {
 			var decoded any
 			_ = json.Unmarshal(encoded, &decoded)
 			resources = append(resources, rbac.FleetResource{
-				Origin: rbac.ResourceOrigin{Cluster: cluster, UnitSlug: unitSlug(cluster, i)},
+				Origin: rbac.ResourceOrigin{Cluster: cluster, Space: "rbac-" + cluster, UnitSlug: unitSlug(cluster, i)},
 				Doc:    decoded,
 			})
 		}
@@ -248,8 +249,15 @@ func TestWhoCanMatchesTheGoEngine(t *testing.T) {
 				want = append(want, Grant{
 					Cluster: g.Cluster, Subject: g.SubjectKey, Scope: g.Scope, RoleRef: g.RoleRefName,
 					RoleRefKind: g.Binding.RoleRef.Kind, Builtin: g.ViaBuiltinRole, Binding: g.Binding.Name,
-					Unit: g.Binding.Origin.UnitSlug,
+					Space: g.Binding.Origin.Space, Unit: g.Binding.Origin.UnitSlug,
 				})
+				for _, by := range g.GrantedBy {
+					rule := GrantingRule{
+						Role: by.Role.Name, Space: by.Role.Origin.Space, Unit: by.Role.Origin.UnitSlug,
+						Rule: by.Rule.Index, Resources: by.Rule.Resources, ResourceNames: by.Rule.ResourceNames, Verbs: by.Rule.Verbs,
+					}
+					want[len(want)-1].GrantedBy = append(want[len(want)-1].GrantedBy, rule)
+				}
 			}
 			total += len(want)
 			got, err := DecodeValues[Grant](runLocally(t, ReducerInvocation(whoCan,
@@ -279,10 +287,15 @@ func TestAccessMatchesTheGoEngine(t *testing.T) {
 		t.Run(fmt.Sprintf("%s %s/%s", ref.Kind, ref.Namespace, ref.Name), func(t *testing.T) {
 			var want []SubjectGrant
 			for _, g := range rbac.SubjectAccess(clusters, ref) {
-				want = append(want, SubjectGrant{
+				grant := SubjectGrant{
 					Cluster: g.Cluster, RoleRef: g.RoleRefName, RoleRefKind: g.Binding.RoleRef.Kind,
-					Resolved: g.Role != nil, Scope: g.Scope, Binding: g.Binding.Name, Unit: g.Binding.Origin.UnitSlug,
-				})
+					Resolved: g.Role != nil, Scope: g.Scope, Binding: g.Binding.Name,
+					Space: g.Binding.Origin.Space, Unit: g.Binding.Origin.UnitSlug,
+				}
+				if g.Role != nil {
+					grant.RoleSpace, grant.RoleUnit = g.Role.Origin.Space, g.Role.Origin.UnitSlug
+				}
+				want = append(want, grant)
 			}
 			got, err := DecodeValues[SubjectGrant](runLocally(t, ReducerInvocation(access,
 				"kind="+ref.Kind, "name="+ref.Name, "namespace="+ref.Namespace)))
