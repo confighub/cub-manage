@@ -111,8 +111,9 @@ type rightsizeSizing struct {
 	MinMemory             string `json:"minMemory,omitempty"`
 }
 
-// historyRow is a container whose recommendation rests on little history: its
-// upper bound is more than autoscale.LittleHistorySpread times its target.
+// historyRow is a changed resource of a container whose recommendation rests on
+// little history: its upper bound is more than autoscale.LittleHistorySpread
+// times its target.
 type historyRow struct {
 	Cluster   string `json:"cluster"`
 	Namespace string `json:"namespace,omitempty"`
@@ -195,10 +196,11 @@ of the new request is left as it is. --resources narrows the change to cpu or
 memory. The table shows each recommendation next to the request made from it.
 
 The recommender widens its upper bound while it has seen little usage, to about
-twice the target after a day. A changed container whose upper bound is more than
-twice its target is listed as resting on little history: check it again later,
-or size memory from the upper bound with --memory-use upperBound, which leaves
-cpu, compressible, at the target.
+twice the target after a day. A changed container whose cpu or memory upper
+bound is more than twice its target is listed, under that resource, as resting
+on little history: check it again later, or, when it is memory, size memory from
+the upper bound with --memory-use upperBound, which leaves cpu, compressible, at
+the target.
 
 Limits are left as they are (--limits keep, the default): what a container
 reserves, and costs, is its requests, and a lower limit buys only OOM kills and
@@ -538,9 +540,11 @@ func planRightsize(ctx context.Context, client *cubapi.Client, snap *snapshot.Sn
 			if len(changes) == 0 {
 				continue
 			}
-			if spread, res := rec.Spread(); spread > autoscale.LittleHistorySpread {
-				rep.LittleHistory = append(rep.LittleHistory, historyRow{Cluster: c.Cluster, Namespace: w.Namespace, Workload: w.Name,
-					Container: rec.Container, Resource: res, UpperToTarget: math.Round(spread*10) / 10})
+			for _, ch := range changes {
+				if spread := rec.Spread(ch.Resource); spread > autoscale.LittleHistorySpread {
+					rep.LittleHistory = append(rep.LittleHistory, historyRow{Cluster: c.Cluster, Namespace: w.Namespace, Workload: w.Name,
+						Container: rec.Container, Resource: ch.Resource, UpperToTarget: math.Round(spread*10) / 10})
+				}
 			}
 			e := edits[w.Origin.UnitID]
 			if e == nil {
@@ -726,9 +730,14 @@ func printRightsizeReport(w io.Writer, rep *rightsizeReport) {
 		fmt.Fprintln(w)
 	}
 	if len(rep.LittleHistory) > 0 {
-		advice := "check these again later, or size memory from the upper bound with --memory-use upperBound"
-		if rep.Sizing.MemoryUse == autoscale.UseUpperBound {
-			advice = "memory is sized from the upper bound; check these again later"
+		// Sizing memory from its upper bound is no answer to a cpu recommendation that
+		// rests on little history.
+		advice := "check these again later"
+		if slices.ContainsFunc(rep.LittleHistory, func(h historyRow) bool { return h.Resource == "memory" }) {
+			advice = "check these again later, or size memory from the upper bound with --memory-use upperBound"
+			if rep.Sizing.MemoryUse == autoscale.UseUpperBound {
+				advice = "memory is sized from the upper bound; check these again later"
+			}
 		}
 		fmt.Fprintf(w, "Resting on little history (the upper bound is over %g times the target, as it is while the recommender\nhas seen a day of usage or less): %s:\n", autoscale.LittleHistorySpread, advice)
 		printLittleHistory(w, rep.LittleHistory)
@@ -786,7 +795,7 @@ func printRightsizeReport(w io.Writer, rep *rightsizeReport) {
 		summary += fmt.Sprintf("; %d held by guards", len(rep.Withheld))
 	}
 	if len(rep.LittleHistory) > 0 {
-		summary += fmt.Sprintf("; %d container(s) recommended from little history", len(rep.LittleHistory))
+		summary += fmt.Sprintf("; %d container(s) recommended from little history", littleHistoryContainers(rep.LittleHistory))
 	}
 	if rep.OutOfScope > 0 {
 		summary += fmt.Sprintf("; %d observed VerticalPodAutoscaler(s) outside the filter", rep.OutOfScope)
@@ -840,14 +849,26 @@ func printRightsizeChanges(w io.Writer, changes []rightsizeRow) {
 	}
 }
 
+// littleHistoryContainers counts the containers in rows, which have one for each
+// resource.
+func littleHistoryContainers(rows []historyRow) int {
+	containers := map[historyRow]bool{}
+	for _, h := range rows {
+		h.Resource, h.UpperToTarget = "", 0
+		containers[h] = true
+	}
+	return len(containers)
+}
+
 // printLittleHistory prints the containers resting on little history a line per
-// cluster and namespace, since while the recommender is new it is most of them.
+// cluster, namespace and resource, since while the recommender is new it is most
+// of them.
 func printLittleHistory(w io.Writer, rows []historyRow) {
-	type group struct{ cluster, namespace string }
+	type group struct{ cluster, namespace, resource string }
 	var groups []group
 	byGroup := map[group][]historyRow{}
 	for _, h := range rows {
-		g := group{h.Cluster, h.Namespace}
+		g := group{h.Cluster, h.Namespace, h.Resource}
 		if _, ok := byGroup[g]; !ok {
 			groups = append(groups, g)
 		}
@@ -868,7 +889,7 @@ func printLittleHistory(w io.Writer, rows []historyRow) {
 		if most > least {
 			spread = fmt.Sprintf("%.1f-%.1fx", least, most)
 		}
-		fmt.Fprintf(w, "  %s, namespace %s (upper bound %s the target): %s\n", g.cluster, kit.Dash(g.namespace), spread, strings.Join(names, ", "))
+		fmt.Fprintf(w, "  %s, namespace %s (%s upper bound %s the target): %s\n", g.cluster, kit.Dash(g.namespace), g.resource, spread, strings.Join(names, ", "))
 	}
 }
 

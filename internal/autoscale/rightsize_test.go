@@ -233,18 +233,20 @@ func TestRaisedMemoryLimit(t *testing.T) {
 }
 
 func TestSpread(t *testing.T) {
+	rec := Recommendation{Target: map[string]string{"cpu": "11m", "memory": "100Mi"}, UpperBound: map[string]string{"cpu": "44m", "memory": "150Mi"}}
+	noUpper := Recommendation{Target: map[string]string{"cpu": "100m"}}
 	for _, tc := range []struct {
-		rec   Recommendation
-		want  float64
-		which string
+		rec  Recommendation
+		res  string
+		want float64
 	}{
-		{Recommendation{Target: map[string]string{"cpu": "100m", "memory": "100Mi"}, UpperBound: map[string]string{"cpu": "150m", "memory": "400Mi"}}, 4, "memory"},
-		{Recommendation{Target: map[string]string{"cpu": "100m"}, UpperBound: map[string]string{"cpu": "250m", "memory": "1Gi"}}, 2.5, "cpu"},
-		{Recommendation{Target: map[string]string{"cpu": "100m"}}, 0, ""},
+		{rec, "cpu", 4},
+		{rec, "memory", 1.5},
+		{rec, "ephemeral-storage", 0},
+		{noUpper, "cpu", 0},
 	} {
-		got, which := tc.rec.Spread()
-		if got != tc.want || which != tc.which {
-			t.Errorf("%+v: got %g %s, want %g %s", tc.rec, got, which, tc.want, tc.which)
+		if got := tc.rec.Spread(tc.res); got != tc.want {
+			t.Errorf("%+v %s: got %g, want %g", tc.rec, tc.res, got, tc.want)
 		}
 	}
 }
