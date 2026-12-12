@@ -21,7 +21,7 @@ The fleet is queried and changed like a database: one `--where` selector compile
 
 - "Add `deletecollection` to the `developer` ClusterRole in every dev cluster" → `fleet-edit --profile rbac-add-verb`.
 - "Remove the wildcard verb from this persona role fleet-wide" → `fleet-edit --profile rbac-remove-verb`.
-- "Stop Grafana's ClusterRole reading Secrets in every prod cluster" → `fleet-edit --profile rbac-remove-resource`.
+- "Take Jobs away from the `developer` ClusterRole in every prod cluster" → `fleet-edit --profile rbac-remove-resource`.
 - "Add the `oncall` group to `viewers` across prod" → `fleet-edit --profile rbac-add-subject`.
 
 ## Do not load for

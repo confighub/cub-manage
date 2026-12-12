@@ -17,8 +17,16 @@ type Grant struct {
 	Role           *RoleEntity // resolved role, nil when not in the snapshot
 	RoleRefName    string
 	ViaBuiltinRole bool // roleRef is a Kubernetes builtin not stored in ConfigHub
+	GrantedBy      []GrantingRule
 	Binding        *BindingEntity
 	Scope          string // namespace the grant is effective in; "" = cluster-wide
+}
+
+// GrantingRule is a rule that grants the queried access, and the role that has
+// it, which for an aggregated role is another than the one bound.
+type GrantingRule struct {
+	Role *RoleEntity
+	Rule PolicyRule
 }
 
 // builtinMatches: cluster-admin grants everything; for other builtins we have no
@@ -36,15 +44,18 @@ func WhoCanInCluster(cluster *ClusterRbac, query AccessQuery) []Grant {
 			continue
 		}
 		role := ResolveRoleRef(binding, cluster)
+		var grantedBy []GrantingRule
 		matches := false
 		viaBuiltin := false
 		if role != nil {
-			for _, rule := range EffectiveRules(role, cluster) {
-				if RuleMatches(rule, query) {
-					matches = true
-					break
+			for _, r := range EffectiveRoles(role, cluster) {
+				for _, rule := range r.Rules {
+					if RuleMatches(rule, query) {
+						grantedBy = append(grantedBy, GrantingRule{Role: r, Rule: rule})
+					}
 				}
 			}
+			matches = len(grantedBy) > 0
 		} else if IsBuiltinRoleName(binding.RoleRef.Name) {
 			matches = builtinMatches(binding.RoleRef.Name)
 			viaBuiltin = matches
@@ -64,6 +75,7 @@ func WhoCanInCluster(cluster *ClusterRbac, query AccessQuery) []Grant {
 				Role:           role,
 				RoleRefName:    binding.RoleRef.Name,
 				ViaBuiltinRole: viaBuiltin,
+				GrantedBy:      grantedBy,
 				Binding:        binding,
 				Scope:          scope,
 			})

@@ -30,7 +30,7 @@ type objectFilter struct {
 
 func newObjectsCmd() *cobra.Command {
 	var output string
-	var showLabels bool
+	var showLabels, all bool
 	var filter kit.FilterFlags
 	var only objectFilter
 	cmd := &cobra.Command{
@@ -38,7 +38,8 @@ func newObjectsCmd() *cobra.Command {
 		Short: "List the Secrets and ConfigMaps each cluster has, and the workloads that read them",
 		Long: `objects lists the Secrets and ConfigMaps each cluster has, or will have, and
 the workloads in ConfigHub that read each: before taking away access to a kind
-of object, see what reads it.
+of object, see what reads it. 'uses' is the same from the side of one
+ServiceAccount.
 
 ConfigHub holds what is declared, and some of a cluster's Secrets are not:
 an ExternalSecret creates spec.target.name (or a Secret of its own name),
@@ -47,11 +48,17 @@ its own name labeled from spec.template.metadata.labels; a cert-manager
 Certificate, spec.secretName labeled from spec.secretTemplate.labels. Those are
 listed too, CREATED BY the resource that makes them.
 
-A workload reads an object by name when its volumes or its containers' env
-name it, and by label when a k8s-sidecar container finds it through the
-Kubernetes API (LABEL, LABEL_VALUE, NAMESPACE and RESOURCE), as Grafana's
-chart finds its datasources and dashboards. Other programs that read objects
-through the API are not seen: 'who-can get secrets' lists who may.
+A workload reads an object in one of two ways:
+  API READERS     through the Kubernetes API, which takes RBAC access: a
+                  k8s-sidecar container finds objects by label (its LABEL,
+                  LABEL_VALUE, NAMESPACE and RESOURCE settings). Other programs
+                  that read objects through the API are not seen: 'who-can get
+                  secrets' lists who may.
+  POD REFERENCES  by name, in its volumes or its containers' env. The kubelet
+                  resolves those, so they take no RBAC access.
+
+Objects of one namespace that the same containers find by label are one line
+with their number; --all lists each. -o json always has each.
 
 It never shows an object's data. Filter with --kind, --label (KEY or
 KEY=VALUE, repeatable, all must match), --name, --cluster and --namespace;
@@ -82,7 +89,7 @@ KEY=VALUE, repeatable, all must match), --name, --cluster and --namespace;
 			if done, err := managerkit.Render(cmd.OutOrStdout(), output, kept); done || err != nil {
 				return err
 			}
-			printObjects(cmd.OutOrStdout(), kept, showLabels)
+			printObjects(cmd.OutOrStdout(), kept, showLabels, all || showLabels)
 			return nil
 		},
 	}
@@ -94,7 +101,8 @@ KEY=VALUE, repeatable, all must match), --name, --cluster and --namespace;
 	cmd.Flags().StringVar(&only.name, "name", "", "only objects of this name")
 	cmd.Flags().StringArrayVar(&only.labels, "label", nil, "only objects with this label, as KEY or KEY=VALUE (repeatable; all must match)")
 	cmd.Flags().BoolVar(&only.unread, "unread", false, "only objects no workload in ConfigHub reads")
-	cmd.Flags().BoolVar(&showLabels, "show-labels", false, "add a LABELS column")
+	cmd.Flags().BoolVar(&showLabels, "show-labels", false, "add a LABELS column, and list every object")
+	cmd.Flags().BoolVar(&all, "all", false, "list every object, not one line for those the same containers find by label")
 	return cmd
 }
 
@@ -113,9 +121,61 @@ func (f objectFilter) keep(o rbac.Object) bool {
 	return true
 }
 
-func printObjects(w io.Writer, objects []rbac.Object, showLabels bool) {
+// groupAbove is how many objects of one namespace, found by the same containers, the table lists
+// before it counts them instead: the labels that find them say what they are.
+const groupAbove = 3
+
+// objectRow is a line of the table: an object, or a group of count of them.
+type objectRow struct {
+	rbac.Object
+	count                     int
+	apiReaders, podReferences string
+}
+
+// objectRows are the table's lines. Objects of one namespace and kind that the same containers find
+// by label, and nothing else tells apart, are one line when there are more than groupAbove of them.
+func objectRows(objects []rbac.Object, all bool) []objectRow {
+	type group struct{ cluster, namespace, kind, space, apiReaders string }
+	rows := make([]objectRow, len(objects))
+	sizes := map[group]int{}
+	groupOf := func(r objectRow) (group, bool) {
+		return group{r.Cluster, r.Namespace, r.Kind, r.Space, r.apiReaders},
+			!all && r.apiReaders != "" && r.podReferences == "" && r.CreatedBy == ""
+	}
+	for i, o := range objects {
+		var apiReaders, podReferences []string
+		for _, r := range o.ReadBy {
+			name := r.Kind + " " + kit.UnitLabel(r.Namespace, r.Name)
+			if r.Label != "" {
+				apiReaders = append(apiReaders, fmt.Sprintf("%s (container %s, by label %s)", name, r.Container, r.Label))
+			} else {
+				podReferences = append(podReferences, name)
+			}
+		}
+		rows[i] = objectRow{Object: o, count: 1, apiReaders: strings.Join(apiReaders, ", "), podReferences: strings.Join(podReferences, ", ")}
+		if g, ok := groupOf(rows[i]); ok {
+			sizes[g]++
+		}
+	}
+	var out []objectRow
+	for _, r := range rows {
+		if g, ok := groupOf(r); ok && sizes[g] != 0 {
+			if sizes[g] < 0 {
+				continue // counted in an earlier line
+			}
+			if sizes[g] > groupAbove {
+				r.count = sizes[g]
+				sizes[g] = -1
+			}
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+func printObjects(w io.Writer, objects []rbac.Object, showLabels, all bool) {
 	tw := tabwriter.NewWriter(w, 0, 2, 2, ' ', 0)
-	header := "CLUSTER\tNAMESPACE\tKIND\tNAME\tCREATED BY\tUNIT\tREAD BY"
+	header := "CLUSTER\tNAMESPACE\tKIND\tNAME\tCREATED BY\tUNIT\tAPI READERS\tPOD REFERENCES"
 	if showLabels {
 		header += "\tLABELS"
 	}
@@ -128,22 +188,27 @@ func printObjects(w io.Writer, objects []rbac.Object, showLabels bool) {
 		if len(o.ReadBy) == 0 {
 			unread++
 		}
-		readers := make([]string, len(o.ReadBy))
-		for i, r := range o.ReadBy {
-			readers[i] = r.Kind + " " + kit.Dash(r.Namespace) + "/" + r.Name
-			if r.Label != "" {
-				readers[i] += fmt.Sprintf(" (container %s, by label %s)", r.Container, r.Label)
-			}
+	}
+	grouped := false
+	for _, r := range objectRows(objects, all) {
+		name, unit := r.Name, kit.UnitLabel(r.Space, r.Unit)
+		if r.count > 1 {
+			grouped = true
+			name, unit = fmt.Sprintf("(%d objects)", r.count), kit.UnitLabel(r.Space, "*")
 		}
-		line := fmt.Sprintf("%s\t%s\t%s\t%s\t%s\t%s\t%s", o.Cluster, kit.Dash(o.Namespace), o.Kind, o.Name,
-			kit.Dash(o.CreatedBy), kit.UnitLabel(o.Space, o.Unit), kit.Dash(strings.Join(readers, ", ")))
+		line := fmt.Sprintf("%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s", r.Cluster, kit.Dash(r.Namespace), r.Kind, name,
+			kit.Dash(r.CreatedBy), unit, kit.Dash(r.apiReaders), kit.Dash(r.podReferences))
 		if showLabels {
-			line += "\t" + kit.Dash(labelPairs(o.Labels))
+			line += "\t" + kit.Dash(labelPairs(r.Labels))
 		}
 		fmt.Fprintln(tw, line)
 	}
 	_ = tw.Flush()
-	kit.Fprintln(w, fmt.Sprintf("\n%d object(s): %d created on the cluster by another resource, %d read by no workload in ConfigHub", len(objects), created, unread))
+	summary := fmt.Sprintf("\n%d object(s): %d created on the cluster by another resource, %d read by no workload in ConfigHub", len(objects), created, unread)
+	if grouped {
+		summary += "; --all lists each"
+	}
+	kit.Fprintln(w, summary)
 }
 
 // labelPairs is labels as KEY=VALUE, in key order.

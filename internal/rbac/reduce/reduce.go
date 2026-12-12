@@ -48,8 +48,25 @@ type Grant struct {
 	RoleRef     string `json:"roleRef"`
 	RoleRefKind string `json:"roleRefKind"`
 	Builtin     bool   `json:"builtin,omitempty"`
-	Binding     string `json:"binding"`
-	Unit        string `json:"unit"`
+	// GrantedBy are the rules that grant the access; none for a builtin role, which no Unit holds.
+	GrantedBy []GrantingRule `json:"grantedBy,omitempty"`
+	Binding   string         `json:"binding"`
+	// Space and Unit hold the binding.
+	Space string `json:"space"`
+	Unit  string `json:"unit"`
+}
+
+// GrantingRule is a rule that grants what a who-can query asks about, and where to edit it: the
+// role that has it, which for an aggregated role is another than the one bound.
+type GrantingRule struct {
+	Role  string `json:"role"`
+	Space string `json:"space"`
+	Unit  string `json:"unit"`
+	// Rule is the rule's index in the role.
+	Rule          int      `json:"rule"`
+	Resources     []string `json:"resources"`
+	ResourceNames []string `json:"resourceNames,omitempty"`
+	Verbs         []string `json:"verbs"`
 }
 
 // SubjectGrant is one binding that names the subject an access query asks about.
@@ -58,9 +75,14 @@ type SubjectGrant struct {
 	RoleRef     string `json:"roleRef"`
 	RoleRefKind string `json:"roleRefKind"`
 	Resolved    bool   `json:"resolved"` // whether the cluster has the role
-	Scope       string `json:"scope,omitempty"`
-	Binding     string `json:"binding"`
-	Unit        string `json:"unit"`
+	// RoleSpace and RoleUnit hold the role, when the cluster has it.
+	RoleSpace string `json:"roleSpace,omitempty"`
+	RoleUnit  string `json:"roleUnit,omitempty"`
+	Scope     string `json:"scope,omitempty"`
+	Binding   string `json:"binding"`
+	// Space and Unit hold the binding.
+	Space string `json:"space"`
+	Unit  string `json:"unit"`
 }
 
 // WhoCan finds every subject that can perform the query's action, on each cluster the Units where

@@ -102,3 +102,14 @@ func LoadObjects(ctx context.Context, c *cubapi.Client, where string) ([]rbac.Ob
 	}
 	return rbac.BuildObjects(snap.Resources), snap.Filter, nil
 }
+
+// LoadUses lists what the workloads that run as the ServiceAccount
+// namespace/name read through the Kubernetes API. It takes no filter: one that
+// left out the Unit of an object would say that nothing is there to read.
+func LoadUses(ctx context.Context, c *cubapi.Client, namespace, name string) ([]rbac.Use, error) {
+	snap, err := objectLoader.Load(ctx, c, "")
+	if err != nil {
+		return nil, err
+	}
+	return rbac.BuildUses(snap.Resources, namespace, name), nil
+}

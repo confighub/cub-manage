@@ -57,11 +57,11 @@ Client-side display filters on `list`: `--kind` (Role | ClusterRole | RoleBindin
 
 ### Secrets and ConfigMaps, and what reads them — `cub manage rbac objects`
 
-Every cluster's Secrets and ConfigMaps, including the Secrets an ExternalSecret, SealedSecret or cert-manager Certificate creates on the cluster (CREATED BY), with the workloads that read each (READ BY): by name, in a volume or env, or by label, through a k8s-sidecar container such as Grafana's. It never shows data.
+Every cluster's Secrets and ConfigMaps, including the Secrets an ExternalSecret, SealedSecret or cert-manager Certificate creates on the cluster (CREATED BY), with the workloads that read each: API READERS, which find it by label through the Kubernetes API and so need RBAC access (k8s-sidecar containers), and POD REFERENCES, which name it in a volume or env and need none. Objects of one namespace that the same containers find by label are one line with their number; `--all` lists each. It never shows data. For what one ServiceAccount's workloads read, use `cub manage rbac uses` (**rbac-whocan**).
 
 ```bash
 cub manage rbac objects --kind Secret                              # every Secret, and its readers
-cub manage rbac objects --kind Secret --label grafana_datasource=1 # by label
+cub manage rbac objects --kind Secret --label team=payments         # by label
 cub manage rbac objects --kind Secret --unread                     # read by nothing in ConfigHub
 ```
 

@@ -5,6 +5,7 @@ package rbac
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"sigs.k8s.io/yaml"
@@ -132,5 +133,57 @@ spec:
 	}
 	if l := got["eu-2 Secret audit/loki-datasource"].Labels; l["grafana_datasource"] != "1" {
 		t.Errorf("the generated Secret's labels are %v", l)
+	}
+}
+
+// What a ServiceAccount's access serves is what its own workloads look for, in
+// their own cluster, whether or not there is anything to find.
+func TestBuildUses(t *testing.T) {
+	workload := func(cluster, serviceAccount string) FleetResource {
+		r := objectRes(t, cluster, "grafana", grafanaYAML)
+		podSpec := r.Doc.(map[string]any)["spec"].(map[string]any)["template"].(map[string]any)["spec"].(map[string]any)
+		podSpec["serviceAccountName"] = serviceAccount
+		return r
+	}
+	resources := []FleetResource{
+		workload("eu-2", "grafana"),
+		workload("us-1", "grafana"),
+		workload("dev", "other"),
+		objectRes(t, "us-1", "app", `apiVersion: apps/v1
+kind: Deployment
+metadata: {name: app, namespace: monitoring}
+spec: {template: {spec: {serviceAccount: grafana, containers: [{name: app, image: "app:1"}]}}}
+`),
+		objectRes(t, "eu-2", "loki", `apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: {name: loki, namespace: audit}
+spec: {target: {template: {metadata: {labels: {grafana_datasource: "1"}}}}}
+`),
+		objectRes(t, "eu-2", "dashboards", "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: shop, namespace: monitoring, labels: {grafana_dashboard: \"1\"}}\n"),
+		// The dashboard sidecar looks in its own namespace only.
+		objectRes(t, "eu-2", "elsewhere", "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: shop, namespace: shop, labels: {grafana_dashboard: \"1\"}}\n"),
+	}
+	var got []string
+	for _, u := range BuildUses(resources, "monitoring", "grafana") {
+		line := strings.Join([]string{u.Cluster, u.Workload, u.Container, u.Kind, u.Label, u.Setting, strings.Join(u.Namespaces, ",")}, "|")
+		for _, o := range u.Finds {
+			line += "|" + o.Namespace + "/" + o.Name + " " + o.CreatedBy
+		}
+		got = append(got, line)
+	}
+	want := []string{
+		"eu-2|Deployment monitoring/grafana|grafana-sc-datasources|Secret|grafana_datasource=1|RESOURCE=both|ALL|audit/loki ExternalSecret audit/loki",
+		"eu-2|Deployment monitoring/grafana|grafana-sc-datasources|ConfigMap|grafana_datasource=1|RESOURCE=both|ALL",
+		"eu-2|Deployment monitoring/grafana|grafana-sc-dashboard|ConfigMap|grafana_dashboard||monitoring|monitoring/shop ",
+		"us-1|Deployment monitoring/app|||||",
+		"us-1|Deployment monitoring/grafana|grafana-sc-datasources|Secret|grafana_datasource=1|RESOURCE=both|ALL",
+		"us-1|Deployment monitoring/grafana|grafana-sc-datasources|ConfigMap|grafana_datasource=1|RESOURCE=both|ALL",
+		"us-1|Deployment monitoring/grafana|grafana-sc-dashboard|ConfigMap|grafana_dashboard||monitoring",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got:\n  %s\nwant:\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
+	}
+	if uses := BuildUses(resources, "shop", "grafana"); len(uses) != 0 {
+		t.Errorf("a ServiceAccount of another namespace has uses: %+v", uses)
 	}
 }

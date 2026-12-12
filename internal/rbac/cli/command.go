@@ -24,9 +24,9 @@ func NewCommand() *cobra.Command {
 		Short: "RBAC: Roles, ClusterRoles, their bindings, and ServiceAccounts",
 		Long: `rbac manages Kubernetes RBAC -- Role, ClusterRole, RoleBinding,
 ClusterRoleBinding and ServiceAccount -- across the fleet: inventory, effective
-access ('who-can', and its inverse 'access'), the Secrets and ConfigMaps a
-cluster has and what reads them ('objects'), hygiene findings, and edits to
-roles and bindings: the rbac-* profiles, applied to one Unit with
+access ('who-can', and its inverse 'access'), what a ServiceAccount's workloads
+read through the Kubernetes API ('uses'), the Secrets and ConfigMaps a cluster has
+and what reads them ('objects'), hygiene findings, and edits to roles and bindings: the rbac-* profiles, applied to one Unit with
 'cub manage profile apply' or across the fleet with 'fleet-edit'.
 
 Which RBAC a namespace should start with is part of the namespace template that
@@ -42,6 +42,7 @@ command's subject.
 		newObjectsCmd(),
 		newWhoCanCmd(),
 		newAccessCmd(),
+		newUsesCmd(),
 		newFindingsCmd(),
 	)
 	kit.AddWriteCommands(cmd,

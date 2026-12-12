@@ -334,7 +334,8 @@ authorization: verb, resource and API-group wildcards, subresources, `resourceNa
 `nonResourceURLs`, RoleBindings to ClusterRoles, namespace scoping, and ClusterRole aggregation to
 a fixed point.
 
-Analyses: `who-can <verb> <resource>` and its inverse `access <subject>`. These two run in the
+Analyses: `who-can <verb> <resource>`, which names the rule that grants the access, as its role's
+Unit and its index there, and its inverse `access <subject>`. These two run in the
 server rather than on a snapshot, as a ConfigHub reduce over each cluster:
 `internal/rbac/reduce/records.star` turns each Role, ClusterRole and binding into a record on the
 Unit that holds it, and `whocan.star` or `access.star` runs once per cluster on its records, so only
@@ -343,8 +344,11 @@ Spaces stay apart. The programs mirror the engine, and their tests run them thro
 executor against it. `objects` lists each cluster's Secrets and ConfigMaps, declared or created on
 the cluster by an ExternalSecret, SealedSecret or cert-manager Certificate (with the labels the
 generator's template gives them), and the workloads that read each, by name in a volume or env, or
-by label through a k8s-sidecar container, so that what a grant on a kind of object serves is known
-before it is removed. Findings: wildcard
+by label through a k8s-sidecar container. Only the second takes RBAC access, so the two are apart,
+and the table counts the objects the same containers find by label. `uses <service account>` is the
+same from the side of one ServiceAccount: what its workloads' containers look for through the API,
+and what is there to find, so that what a grant serves is known before it is removed. It takes no
+filter, since one that left out an object's Unit would say that nothing is there. Findings: wildcard
 grants, privilege-escalation verbs (`escalate`, `bind`, `impersonate`), risky grants,
 cluster-admin bindings, bindings to roles that don't exist, and ServiceAccounts nothing binds.
 
