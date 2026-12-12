@@ -41,8 +41,8 @@ The commands below are complete as written; read a command's `--help` only for s
 
 1. **Locate the resource.** `cub manage rbac who-can <verb> <resource>` names all an edit of a rule needs, in every cluster: GRANTED BY is the role's `<space>/<unit>`, the **rule index** within the role, and the rule's resources and verbs. `cub manage rbac access <subject>` names the Units of a subject's roles and bindings. For a role you know only by name, use `cub manage rbac list --kind ... --cluster ...`, and read its rules from every variant at once:
    ```bash
-   cub function get --space '*' --resource-type rbac.authorization.k8s.io/v1/ClusterRole --where "Slug = '<unit>' AND Space.Slug LIKE '<prefix>-%'" \
-     get-yq 'select(.kind == "ClusterRole") | .rules | to_entries | .[] | "rule " + (.key | tostring) + ": " + (.value.resources // [] | join(",")) + " [" + (.value.verbs | join(",")) + "]"'
+   cub function get --space '*' --where "Slug = '<unit>' AND Space.Slug LIKE '<prefix>-%'" --where-resource "ConfigHub.ResourceType = 'rbac.authorization.k8s.io/v1/ClusterRole'" \
+     get-yq '.rules | to_entries | .[] | "rule " + (.key | tostring) + ": " + (.value.resources // [] | join(",")) + " [" + (.value.verbs | join(",")) + "]"'
    ```
    See **Reading configuration** below for reading other values.
 2. **Preview** with `--dry-run`; it prints the exact mutation diff and writes nothing. The same edit to the Unit in several Spaces, such as each cluster's variant, is one command (see **Every variant in one command**):
@@ -95,7 +95,7 @@ A variant that needs something different is left out with another clause, `AND S
 
 Read the values a decision needs, not whole Units:
 
-- **`cub function get … get-yq '<expr>'`** runs a yq expression on every Unit `--where` selects, across Spaces with `--space '*'`, and prints each answer under its `<space>/<unit>`: one command for every cluster's variant. Add `--resource-type <apiVersion>/<kind>`, which leaves out the Units that hold no such resource; without it each of them prints an empty answer. A container's env, for example: `--resource-type apps/v1/Deployment … get-yq '.spec.template.spec.containers[] | select(.name == "<container>") | .env'`.
+- **`cub function get … get-yq '<expr>'`** runs a yq expression on every Unit `--where` selects, across Spaces with `--space '*'`, and prints each answer under its `<space>/<unit>`: one command for every cluster's variant. Add `--where-resource "ConfigHub.ResourceType = '<apiVersion>/<kind>'"` to run it only on resources of one kind, in the Units that hold one; without it the expression also runs on every other resource. A container's env, for example: `--where-resource "ConfigHub.ResourceType = 'apps/v1/Deployment'" … get-yq '.spec.template.spec.containers[] | select(.name == "<container>") | .env'`.
 - **`cub unit diff --space <space> <unit> --with-unit <other-space>/<unit> -o mutations`** says how one variant differs from another, field by field.
 - **`cub unit data`** prints a whole Unit. Keep it for a small Unit you need whole, such as the Role you are about to create from.
 
