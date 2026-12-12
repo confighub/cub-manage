@@ -109,11 +109,42 @@ func TestPrintRightsizeReportSizingAndHistory(t *testing.T) {
 		"Requests are the VPA's target, plus 20% for memory, and at least 10m cpu and 64Mi memory (RECOMMENDED is the VPA's target).",
 		"RECOMMENDED",
 		"489Mi",
-		"prod, namespace shop (upper bound 4.1x the target): checkout/server",
+		"prod, namespace shop (memory upper bound 4.1x the target): checkout/server",
 		"or size memory from the upper bound with --memory-use upperBound:",
 		"2 request(s) to change",
 		"; limits: 1 raised",
 		"; 1 container(s) recommended from little history",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+}
+
+// Little history is said of the resource it is true of, and sizing memory from its
+// upper bound is suggested only when that is memory.
+func TestPrintLittleHistoryByResource(t *testing.T) {
+	row := func(workload, resource string, spread float64) historyRow {
+		return historyRow{Cluster: "prod", Namespace: "shop", Workload: workload, Container: "server", Resource: resource, UpperToTarget: spread}
+	}
+	print := func(rows ...historyRow) string {
+		var b strings.Builder
+		printRightsizeReport(&b, &rightsizeReport{Sizing: rightsizeSizing{Use: autoscale.UseTarget}, LittleHistory: rows,
+			Changes: []rightsizeRow{{Cluster: "prod", Namespace: "shop", Workload: "web", Space: "shop-prod", Unit: "web",
+				ResourceChange: autoscale.ResourceChange{Container: "server", Resource: "cpu", OldRequest: "100m", NewRequest: "11m"}}}})
+		return b.String()
+	}
+
+	out := print(row("web", "cpu", 3.5))
+	if !strings.Contains(out, "prod, namespace shop (cpu upper bound 3.5x the target): web/server") || strings.Contains(out, "--memory-use") {
+		t.Errorf("cpu alone:\n%s", out)
+	}
+	out = print(row("web", "cpu", 3.5), row("web", "memory", 2.5), row("api", "cpu", 4))
+	for _, want := range []string{
+		"size memory from the upper bound with --memory-use upperBound",
+		"(cpu upper bound 3.5-4.0x the target): web/server, api/server",
+		"(memory upper bound 2.5x the target): web/server",
+		"; 2 container(s) recommended from little history",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)

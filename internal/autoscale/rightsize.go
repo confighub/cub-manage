@@ -42,27 +42,20 @@ func (r Recommendation) Pick(use string) map[string]string {
 // seen, so it is about twice the target after a day or less.
 const LittleHistorySpread = 2.0
 
-// Spread is the most times its target any resource's upper bound is, and that
-// resource; 0 when no resource has both.
-func (r Recommendation) Spread() (float64, string) {
-	var most float64
-	var which string
-	for _, res := range []string{"cpu", "memory"} {
-		t, ok1 := r.Target[res]
-		u, ok2 := r.UpperBound[res]
-		if !ok1 || !ok2 {
-			continue
-		}
-		tq, err1 := resource.ParseQuantity(t)
-		uq, err2 := resource.ParseQuantity(u)
-		if err1 != nil || err2 != nil || scalar(res, tq) <= 0 {
-			continue
-		}
-		if s := scalar(res, uq) / scalar(res, tq); s > most {
-			most, which = s, res
-		}
+// Spread is how many times its target a resource's upper bound is; 0 when the
+// recommendation does not have both.
+func (r Recommendation) Spread(res string) float64 {
+	t, ok1 := r.Target[res]
+	u, ok2 := r.UpperBound[res]
+	if !ok1 || !ok2 {
+		return 0
 	}
-	return most, which
+	tq, err1 := resource.ParseQuantity(t)
+	uq, err2 := resource.ParseQuantity(u)
+	if err1 != nil || err2 != nil || scalar(res, tq) <= 0 {
+		return 0
+	}
+	return scalar(res, uq) / scalar(res, tq)
 }
 
 // ObservedVPA is a VerticalPodAutoscaler's status as copied into ConfigHub: the
