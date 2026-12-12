@@ -203,11 +203,12 @@ cpu, compressible, at the target.
 Limits are left as they are (--limits keep, the default): what a container
 reserves, and costs, is its requests, and a lower limit buys only OOM kills and
 throttling. A limit below the new request is raised to it, and a memory limit
-the new request would take more than 80% of is raised so that it takes 80%.
-The summary counts the limits raised. --limits ratio keeps
-each limit's ratio to its request, as the VPA itself does, and --limit-factor
-sets every limit to the request times the factor; with either, a memory limit
-is not lowered below the VPA's upper bound. A container with no limit is given
+the new request would take more than 80% of is raised so that it takes 80%, or
+to the VPA's upper bound when that is higher (at most twice the target, since a
+higher one rests on little history). The summary counts the limits raised.
+--limits ratio keeps each limit's ratio to its request, as the VPA itself does,
+and --limit-factor sets every limit to the request times the factor; with
+either, a memory limit is not lowered below the VPA's upper bound. A container with no limit is given
 none. A container the
 workload's configuration does not have, such as one injected on the cluster, is
 skipped.

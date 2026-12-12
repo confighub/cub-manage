@@ -138,13 +138,42 @@ func (o SizeOptions) UseFor(resource string) string {
 // one closer to its limit leaves no room for a peak, so the limit is raised.
 const MaxMemoryLimitUse = 0.8
 
+// raisedMemoryLimit is what a memory limit too close to the new request is raised
+// to, and why: what makes the request MaxMemoryLimitUse of it, or the VPA's upper
+// bound when that is higher, since the recommender thinks the container may need
+// that much. An upper bound over LittleHistorySpread times the target says how
+// little usage the recommender has seen rather than what the container may need, so
+// it counts for no more than that.
+func raisedMemoryLimit(newReq resource.Quantity, rec Recommendation) (limit, note string) {
+	const r = "memory"
+	byUse := scaled(r, scalar(r, newReq)/MaxMemoryLimitUse)
+	limit = format(r, byUse)
+	note = fmt.Sprintf("limit raised to %s, so the new request is at most %g%% of it", limit, MaxMemoryLimitUse*100)
+	upper, err := roundUp(r, rec.UpperBound[r])
+	if err != nil {
+		return limit, note
+	}
+	why := "the VPA's upper bound"
+	if target, err := resource.ParseQuantity(rec.Target[r]); err == nil {
+		if most := scaled(r, scalar(r, target)*LittleHistorySpread); scalar(r, upper) > scalar(r, most) {
+			why = fmt.Sprintf("%g times the VPA's target, as its upper bound, %s, rests on little history", LittleHistorySpread, format(r, upper))
+			upper = most
+		}
+	}
+	if scalar(r, upper) > scalar(r, byUse) {
+		limit = format(r, upper)
+		note = fmt.Sprintf("limit raised to %s, %s", limit, why)
+	}
+	return limit, note
+}
+
 // How limits follow the new requests.
 const (
 	// LimitsKeep leaves each limit as it is: rightsizing lowers what a container
 	// reserves, which its requests decide, and a lower limit buys nothing but OOM
 	// kills and throttling. A limit below the new request, a memory limit the new
-	// request takes more than MaxMemoryLimitUse of, or one below what a JVM's heap
-	// needs, is raised.
+	// request takes more than MaxMemoryLimitUse of (see raisedMemoryLimit), or one
+	// below what a JVM's heap needs, is raised.
 	LimitsKeep = "keep"
 	// LimitsRatio keeps each limit's ratio to its request, as the VPA itself does.
 	LimitsRatio = "ratio"
@@ -235,8 +264,7 @@ func Size(c Container, rec Recommendation, opts SizeOptions) (changes []Resource
 			switch {
 			case oldLim == nil:
 			case r == "memory" && scalar(r, newReq) > scalar(r, *oldLim)*MaxMemoryLimitUse:
-				ch.NewLimit = format(r, scaled(r, scalar(r, newReq)/MaxMemoryLimitUse))
-				ch.Note = fmt.Sprintf("limit raised to %s, so the new request is at most %g%% of it", ch.NewLimit, MaxMemoryLimitUse*100)
+				ch.NewLimit, ch.Note = raisedMemoryLimit(newReq, rec)
 			case scalar(r, newReq) > scalar(r, *oldLim):
 				ch.NewLimit = format(r, newReq)
 				ch.Note = fmt.Sprintf("limit raised to %s, the new request", ch.NewLimit)
