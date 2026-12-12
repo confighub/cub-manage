@@ -524,7 +524,8 @@ the source of the requests; a request written in a variant is guarded `Override=
 per-cluster value, so promoting the base does not overwrite it. The target is the usage the
 recommender expects, not a size to run at: memory is not compressible, so its request gets 20%
 headroom over the target, no request falls below 10m cpu or 64Mi memory, and a kept memory limit
-is raised so the request takes at most 80% of it. The recommender widens its upper bound while it
+is raised so the request takes at most 80% of it, or to the recommender's upper bound when that is
+higher, up to twice the target. The recommender widens its upper bound while it
 has seen little usage (by 1 + 1/days), so a recommendation whose upper bound is over twice its
 target is reported as resting on about a day of history or less. Runtimes that are told their own
 size do not follow the limits, so `rightsize` reads them from each container's env and command

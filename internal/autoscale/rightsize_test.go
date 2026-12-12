@@ -161,9 +161,10 @@ func TestSize(t *testing.T) {
 			want: []ResourceChange{
 				// A cpu limit is raised only when the request is above it.
 				{Container: "app", Resource: "cpu", OldRequest: "100m", NewRequest: "163m", Recommended: "163m", OldLimit: "200m"},
-				// 312Mi is 97.5% of 320Mi; 312Mi / 0.8 is 390Mi.
-				{Container: "app", Resource: "memory", OldRequest: "128Mi", NewRequest: "312Mi", Recommended: "260Mi", OldLimit: "320Mi", NewLimit: "390Mi",
-					Note: "limit raised to 390Mi, so the new request is at most 80% of it"},
+				// 312Mi is 97.5% of 320Mi. The upper bound, 1Gi, is over twice the target,
+				// 259.46Mi, so the limit goes to twice that, rounded up.
+				{Container: "app", Resource: "memory", OldRequest: "128Mi", NewRequest: "312Mi", Recommended: "260Mi", OldLimit: "320Mi", NewLimit: "519Mi",
+					Note: "limit raised to 519Mi, 2 times the VPA's target, as its upper bound, 1Gi, rests on little history"},
 			},
 		},
 		{
@@ -195,6 +196,37 @@ func TestSize(t *testing.T) {
 			}
 			if !reflect.DeepEqual(kept, tc.kept) {
 				t.Errorf("kept: got %v, want %v", kept, tc.kept)
+			}
+		})
+	}
+}
+
+// A limit that is raised goes to what makes the new request 80% of it or to the
+// VPA's upper bound, whichever is higher.
+func TestRaisedMemoryLimit(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		target, upper string
+		limit, note   string
+	}{
+		{"the upper bound is higher", "600Mi", "993Mi", "993Mi", "limit raised to 993Mi, the VPA's upper bound"},
+		{"the upper bound is lower", "600Mi", "700Mi", "900Mi", "limit raised to 900Mi, so the new request is at most 80% of it"},
+		{"the upper bound rests on little history", "600Mi", "15Gi", "1200Mi",
+			"limit raised to 1200Mi, 2 times the VPA's target, as its upper bound, 15Gi, rests on little history"},
+		{"there is no upper bound", "600Mi", "", "900Mi", "limit raised to 900Mi, so the new request is at most 80% of it"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := Recommendation{Container: "app", Target: map[string]string{"memory": tc.target}}
+			if tc.upper != "" {
+				rec.UpperBound = map[string]string{"memory": tc.upper}
+			}
+			c := Container{Name: "app", Requests: map[string]string{"memory": "256Mi"}, Limits: map[string]string{"memory": "512Mi"}}
+			got, _, err := Size(c, rec, SizeOptions{Use: UseTarget, Resources: []string{"memory"}, MemoryHeadroom: 0.2})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(got) != 1 || got[0].NewRequest != "720Mi" || got[0].NewLimit != tc.limit || got[0].Note != tc.note {
+				t.Errorf("got %+v, want a 720Mi request and limit %s, %q", got, tc.limit, tc.note)
 			}
 		})
 	}

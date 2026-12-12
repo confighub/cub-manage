@@ -198,7 +198,8 @@ compressible. No request is set below 10m cpu or 64Mi memory (`--min-cpu`,
 `--min-memory`). Limits are left as they are, since what a container reserves,
 and costs, is its requests, and a lower limit buys only OOM kills and
 throttling; a limit below the new request is raised to it, and a memory limit
-the new request would take more than 80% of is raised so that it takes 80%. A
+the new request would take more than 80% of is raised so that it takes 80%, or
+to the VPA's upper bound when that is higher, up to twice the target. A
 request within `--tolerance` (10%) of the new request is left as it is; a
 container the configuration does not have is skipped. `--dry-run` previews it:
 
