@@ -148,24 +148,24 @@ var Pack = guardrails.Pack{
 		{Control: "CH-0506", Name: "netpol-ingress-coverage", Rule: "netpol-ingress-coverage", DisplayName: "Workloads have an ingress NetworkPolicy",
 			Description: "Warns on a workload that no NetworkPolicy isolating ingress selects, among the NetworkPolicies on its cluster: its pods accept traffic from anywhere. Not checked where the cluster records that nothing enforces NetworkPolicy, nor for a Unit with no Target. Fix: `cub manage netpol default-deny <namespace>` and an allow policy.",
 			Engine:      guardrails.EngineCEL, Priority: guardrails.PriorityLow, Failures: celIngressCoverage,
-			ResourceTypes: celrule.WorkloadTypes(), OtherData: []guardrails.OtherData{otherPolicies},
+			ResourceTypes: celrule.WorkloadTypes(), Event: guardrails.EventRelease, OtherData: []guardrails.OtherData{otherPolicies},
 			Fix:         "cub manage netpol default-deny <namespace>",
 			Corresponds: []string{"SC:pod-networkpolicy", "KS:C-0206", "KS:C-0260"}},
 		{Control: "CH-0507", Name: "netpol-selects-pods", Rule: "netpol-selects-pods", DisplayName: "NetworkPolicies select workloads",
 			Description: "Warns on a NetworkPolicy whose podSelector selects no workload on its cluster in its namespace, which protects nothing, and on a rule's peer whose podSelector selects none, which allows nothing: most often a label renamed or misspelled. A peer with a namespaceSelector, and an empty selector, are not checked. Fix: correct the selector, or except the policy if it selects pods made outside ConfigHub.",
 			Engine:      guardrails.EngineCEL, Priority: guardrails.PriorityLow, Failures: celSelectsPods,
-			ResourceTypes: networkPolicy, OtherData: []guardrails.OtherData{otherWorkloads},
+			ResourceTypes: networkPolicy, Event: guardrails.EventRelease, OtherData: []guardrails.OtherData{otherWorkloads},
 			Corresponds: []string{"SC:networkpolicy-targets-pod", "KL:dangling-networkpolicy", "KL:dangling-networkpolicypeer-podselector"}},
 		{Control: "CH-0508", Name: "netpol-default-deny", Rule: "netpol-default-deny", DisplayName: "Namespaces deny ingress by default",
 			Description: "Warns on a Namespace holding workloads on its cluster where no NetworkPolicy denies ingress by default: one selecting every pod, isolating ingress, with no rule admitting all traffic. Not checked where the cluster records that nothing enforces NetworkPolicy, nor for a Unit with no Target. Fix: `cub manage netpol default-deny <namespace>`.",
 			Engine:      guardrails.EngineCEL, Priority: guardrails.PriorityMedium, Failures: celDefaultDeny,
-			ResourceTypes: []string{"v1/Namespace"}, OtherData: []guardrails.OtherData{otherWorkloads, otherPolicies},
+			ResourceTypes: []string{"v1/Namespace"}, Event: guardrails.EventRelease, OtherData: []guardrails.OtherData{otherWorkloads, otherPolicies},
 			Fix:         "cub manage netpol default-deny <namespace>",
 			Corresponds: []string{"CIS:5.3.2"}},
 		{Control: "CH-0509", Name: "netpol-allowed-at-both-ends", Rule: "netpol-allowed-at-both-ends", DisplayName: "Allowed flows are allowed at both ends",
 			Description: "Warns on a NetworkPolicy rule that allows the pods it selects to reach, or be reached by, a workload whose own policies isolate the other direction and do not allow the flow, so the traffic is dropped there. Only rules naming their peers are checked; ports are not compared. Fix: add the matching ingress or egress allow at the other end.",
 			Engine:      guardrails.EngineCEL, Priority: guardrails.PriorityMedium, Failures: celAllowedAtBothEnds,
-			ResourceTypes: networkPolicy, OtherData: []guardrails.OtherData{otherWorkloads, otherPolicies, otherNamespaces}},
+			ResourceTypes: networkPolicy, Event: guardrails.EventRelease, OtherData: []guardrails.OtherData{otherWorkloads, otherPolicies, otherNamespaces}},
 	},
 }
 
@@ -188,7 +188,8 @@ policy Space and enforced in each Space that opts into the group:
   netpol-default-deny          a namespace with workloads denies ingress by default
   netpol-allowed-at-both-ends  a flow a rule allows is allowed at the other end too
 
-Triggers are created with Warn=true (advisory ValidationWarnings, never blocking).
+Triggers are created with Warn=true (advisory, never blocking: ValidationWarnings on the Unit, or on the Release
+for a rule that checks across Units).
 Promote one to blocking once its warnings are worked down with:
   cub manage guardrails update <rule> --enforce
 

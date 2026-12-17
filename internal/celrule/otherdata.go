@@ -12,10 +12,11 @@ import (
 )
 
 // A check that reads other resources -- the NetworkPolicies selecting a workload, the
-// PodDisruptionBudgets guarding it -- declares them as the check's OtherData. The rule's
-// Trigger then selects, for each Space, the resources of those types released to the same
-// Target, and vet-cel passes them as other.<key>, along with the Unit's own as resources. A check
-// reads the two together with OnCluster.
+// PodDisruptionBudgets guarding it -- declares them as the check's OtherData, and runs at
+// Release. The rule's Trigger then checks each Release a Space publishes: vet-cel passes
+// everything the Release bundles as resources, and, as other.<key>, the resources of the types
+// read in the other Units last released to the same Target, selected as the Release is checked.
+// A check reads the two together with OnCluster.
 
 // Other is the list of resources passed under key, empty when none were. A check reads
 // OnCluster instead, which adds the Unit's own.
@@ -23,13 +24,11 @@ func Other(key string) string {
 	return "other.?" + key + ".orValue([])"
 }
 
-// OnCluster is the list of resources on the Unit's cluster of the types a check reads as data:
-// the Unit's own resources, and those its selection passed from other Units. A Unit's own
-// resources are on its cluster too, and the selection does not pass them until it holds the
-// Unit, which it does from the next refresh of the Space's Triggers after the Unit is added, so a
-// binding and the Role it names in one Unit find each other in a new variant. The Unit's own, when
-// the selection holds it, are left out of what the selection passed, by where each came from, so
-// that a check counting resources counts each once.
+// OnCluster is the list of resources on the cluster of the types a check reads as data, once
+// the Release is applied: those the Release bundles, and those its selection passed from other
+// Units. Run on a Unit rather than a Release, resources are the Unit's own, and the selection
+// passes them too once it holds the Unit, so those it passed from the Unit itself are left out,
+// by where each came from, so that a check counting resources counts each once.
 func OnCluster(data guardrails.OtherData) string {
 	other, origins := Other(data.Key), "otherOrigins.?"+data.Key+".orValue([])"
 	fromOtherUnits := "lists.range(size(" + other + ")).filter(i, size(" + origins + ") != size(" + other + ") || " +
@@ -53,17 +52,16 @@ func ownOfType(data guardrails.OtherData) string {
 
 // ReadNote is a CEL string to append to the detail of a failure for something a check did not
 // find among the resources of data OnCluster, which plural names, such as 'ServiceAccounts'. It
-// says when the check found none of them, or none in the Units of the checked Unit's Space, and
-// is empty otherwise. A Space's Triggers read the Units on its cluster as of their last refresh,
-// so a resource in another Unit added since -- as every Unit of a new variant is, cloned in after
-// its Space is created -- is not read, and the check reports it missing until the Triggers are
-// refreshed. The note tells that apart from a resource that is missing.
+// says when the check found none of them on the cluster, or none in the Space publishing the
+// Release, and is empty otherwise, so that a failure caused by reading nothing -- a Space whose
+// Target nothing else is released to, other Units the publisher may not use -- reads as that
+// rather than as one missing resource.
 func ReadNote(data guardrails.OtherData, plural string) string {
 	fromThisSpace := "(size(" + ownOfType(data) + ") > 0 || otherOrigins.?" + data.Key +
 		".orValue([]).exists(o, string(o.?SpaceID.orValue('')) == string(functionContext.?SpaceID.orValue('-'))))"
-	refresh := ", and reads the other Units on the cluster as of the last refresh of the Triggers of the Space: refresh them if Units were added since"
-	return "(size(" + OnCluster(data) + ") == 0 ? " + Lit("; the check found no "+plural+" on the cluster"+refresh) +
-		" : !" + fromThisSpace + " ? " + Lit("; the check found no "+plural+" in the Units of this Space"+refresh) + " : '')"
+	read := ", reading the Release and the other Units last released to its Target"
+	return "(size(" + OnCluster(data) + ") == 0 ? " + Lit("; the check found no "+plural+" on the cluster"+read) +
+		" : !" + fromThisSpace + " ? " + Lit("; the check found no "+plural+" in this Space"+read) + " : '')"
 }
 
 // OnACluster says the Unit is released to a Target, and so is on a cluster whose other

@@ -123,7 +123,7 @@ var Pack = guardrails.Pack{
 			DisplayName: "Workloads have a PodDisruptionBudget",
 			Description: "Warns on a workload running more than one replica that no PodDisruptionBudget in its namespace selects, among those on its cluster: a node drain can take all its pods at once. Not checked for a Unit with no Target. Skips a workload declaring the minimize-cost intent. Fix: `cub manage workload ensure-pdb`.",
 			Engine:      guardrails.EngineCEL, Priority: guardrails.PriorityMedium, Failures: celPDBCoverage,
-			ResourceTypes: celrule.WorkloadTypes(), OtherData: []guardrails.OtherData{otherPDBs},
+			ResourceTypes: celrule.WorkloadTypes(), Event: guardrails.EventRelease, OtherData: []guardrails.OtherData{otherPDBs},
 			Fix: "cub manage workload ensure-pdb", ExceptIntents: []string{guardrails.IntentMinimizeCost}},
 		{Control: "CH-0361", Name: "workload-termination-message-policy", Rule: "workload-termination-message-policy",
 			DisplayName: "Containers fall back to logs for termination messages",
@@ -201,7 +201,8 @@ parameters as guardrails-kubescape-params, which install creates once and leaves
 for you to edit: set settings.cloudProvider (eks, aks or gke) there for
 no-cloud-credential-mounts to know which paths hold credentials.
 
-Triggers are created with Warn=true (advisory ValidationWarnings, never blocking).
+Triggers are created with Warn=true (advisory, never blocking: ValidationWarnings on the Unit, or on the Release
+for a rule that checks across Units).
 Promote one to blocking once its warnings are worked down with:
   cub manage guardrails update <rule> --enforce
 

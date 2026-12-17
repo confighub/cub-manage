@@ -58,5 +58,5 @@ var (
 var autoscaleTarget = guardrails.Check{Control: "CH-1203", Name: "autoscale-target", Rule: "autoscale-target", DisplayName: "Autoscalers have a target to scale",
 	Description: "Warns on an HPA or ScaledObject whose scale target is not on its cluster; whose target sets replicas, which each apply resets the scale to; or with a CPU or memory utilization metric when the target's containers do not all request that resource, so the utilization cannot be computed. Not checked for a Unit with no Target. Fix: correct scaleTargetRef, remove replicas from the target, or set the containers' requests.",
 	Engine:      guardrails.EngineCEL, Priority: guardrails.PriorityHigh,
-	ResourceTypes: celrule.AutoscalerTypes, Failures: celAutoscaleTarget, OtherData: []guardrails.OtherData{otherWorkloads},
+	ResourceTypes: celrule.AutoscalerTypes, Failures: celAutoscaleTarget, Event: guardrails.EventRelease, OtherData: []guardrails.OtherData{otherWorkloads},
 	Corresponds: []string{"SC:horizontalpodautoscaler-has-target", "SC:deployment-targeted-by-hpa-does-not-have-replicas-configured", "KL:dangling-horizontalpodautoscaler", "KY:check-hpa-exists"}}

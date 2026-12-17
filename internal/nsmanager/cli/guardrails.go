@@ -98,7 +98,8 @@ once in a policy Space and enforced in each Space that opts into the group:
   namespace-resource-quota         a Namespace has a ResourceQuota (optional: --check)
   namespace-limit-range            a Namespace has a LimitRange (optional: --check)
 
-Triggers are created with Warn=true (advisory ValidationWarnings, never blocking).
+Triggers are created with Warn=true (advisory, never blocking: ValidationWarnings on the Unit, or on the Release
+for a rule that checks across Units).
 Promote one to blocking once its warnings are worked down with:
   cub manage guardrails update <rule> --enforce
 

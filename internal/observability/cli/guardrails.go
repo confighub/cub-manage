@@ -65,12 +65,12 @@ var Pack = guardrails.Pack{
 			Engine:      guardrails.EngineCEL, Priority: guardrails.PriorityLow,
 			Fix:           "cub manage observability ensure-servicemonitor",
 			OptInIntent:   guardrails.IntentPrometheus,
-			ResourceTypes: []string{"v1/Service"}, OtherData: []guardrails.OtherData{otherMonitors},
+			ResourceTypes: []string{"v1/Service"}, Event: guardrails.EventRelease, OtherData: []guardrails.OtherData{otherMonitors},
 			Failures: celServiceMonitorCoverage},
 		{Control: "CH-1302", Name: "servicemonitor-selects", Rule: "servicemonitor-selects", DisplayName: "ServiceMonitors select a Service",
 			Description: "Warns on a ServiceMonitor whose selector selects no Service on its cluster, in its namespace or those its namespaceSelector names, so it scrapes nothing: most often a label renamed or misspelled. Not checked for a Unit with no Target. Fix: correct the selector, or except a ServiceMonitor for Services made outside ConfigHub.",
 			Engine:      guardrails.EngineCEL, Priority: guardrails.PriorityLow,
-			ResourceTypes: otherMonitors.ResourceTypes, OtherData: []guardrails.OtherData{otherServices},
+			ResourceTypes: otherMonitors.ResourceTypes, Event: guardrails.EventRelease, OtherData: []guardrails.OtherData{otherServices},
 			Failures: celServiceMonitorSelects, Corresponds: []string{"KL:dangling-servicemonitor"}},
 	},
 }
@@ -97,7 +97,8 @@ the Units released to the same Target as the Space, which each Space selects
 for itself. A change to a ServiceMonitor re-runs the rule on the Units that read
 it. A Unit with no Target is on no known cluster, so it passes.
 
-Triggers are created with Warn=true (advisory ValidationWarnings, never blocking).
+Triggers are created with Warn=true (advisory, never blocking: ValidationWarnings on the Unit, or on the Release
+for a rule that checks across Units).
 Promote one to blocking once its warnings are worked down with:
   cub manage guardrails update observability-servicemonitor-coverage --enforce
 

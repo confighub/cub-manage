@@ -83,8 +83,8 @@ func TestServiceAccountExistsSaysWhatItRead(t *testing.T) {
 		other           celruletest.Other
 		note            string
 	}{
-		{"none read", inSpace, nil, "; the check found no ServiceAccounts on the cluster, and reads the other Units on the cluster as of the last refresh"},
-		{"none from this Space", inAnotherSpace, elsewhere, "; the check found no ServiceAccounts in the Units of this Space, and reads"},
+		{"none read", inSpace, nil, "; the check found no ServiceAccounts on the cluster, reading the Release and the other Units last released to its Target"},
+		{"none from this Space", inAnotherSpace, elsewhere, "; the check found no ServiceAccounts in this Space, reading"},
 		{"some from this Space", inSpace, elsewhere, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

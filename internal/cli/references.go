@@ -139,7 +139,7 @@ func referenceCheck(control, name, displayName, description, failures string, ty
 	return guardrails.Check{Control: control, Name: name, Rule: name, DisplayName: displayName,
 		Description: description + " Not checked for a Unit with no Target.",
 		Engine:      guardrails.EngineCEL, Priority: guardrails.PriorityMedium, ResourceTypes: types, Failures: failures,
-		OtherData: []guardrails.OtherData{reads}, Corresponds: corresponds}
+		Event: guardrails.EventRelease, OtherData: []guardrails.OtherData{reads}, Corresponds: corresponds}
 }
 
 var referenceChecks = []guardrails.Check{

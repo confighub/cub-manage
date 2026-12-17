@@ -212,6 +212,8 @@ func exceptIntents(c guardrails.Check, intents ...string) guardrails.Check {
 
 func withOtherData(c guardrails.Check, otherData ...guardrails.OtherData) guardrails.Check {
 	c.OtherData = otherData
+	// A check across Units runs at Release, reading the other Units on the cluster then.
+	c.Event = guardrails.EventRelease
 	return c
 }
 

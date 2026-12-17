@@ -73,12 +73,12 @@ var vpaHPAConflict = guardrails.Check{Control: "CH-1204", Name: "autoscale-vpa-h
 	DisplayName: "VPAs and HPAs do not chase each other",
 	Description: "Warns on a VerticalPodAutoscaler whose update mode is not Off and whose target an HPA or ScaledObject on its cluster scales on cpu or memory, a resource the VPA sets: the VPA raises requests, utilization falls, and the autoscaler scales in. Fix: `cub manage autoscale set-vpa --mode Off`, and size the requests with `cub manage autoscale rightsize`; or scale on another metric.",
 	Engine:      guardrails.EngineCEL, Priority: guardrails.PriorityMedium,
-	ResourceTypes: autoscale.VPAResourceTypes, Failures: celVPAHPAConflict, OtherData: []guardrails.OtherData{otherAutoscalers},
+	ResourceTypes: autoscale.VPAResourceTypes, Failures: celVPAHPAConflict, Event: guardrails.EventRelease, OtherData: []guardrails.OtherData{otherAutoscalers},
 	Fix: "cub manage autoscale set-vpa --mode Off"}
 
 var vpaCoverage = guardrails.Check{Control: "CH-1205", Name: "autoscale-vpa-coverage", Rule: "autoscale-vpa-coverage",
 	DisplayName: "Workloads have a VerticalPodAutoscaler",
 	Description: "Optional. Warns on a Deployment or StatefulSet that no VerticalPodAutoscaler on its cluster targets, so nothing recommends its requests, and they stay what they were first set to. Not checked for a Unit with no Target. Fix: `cub manage autoscale ensure-vpa`, which recommends only, then `cub manage autoscale rightsize`.",
 	Engine:      guardrails.EngineCEL, Priority: guardrails.PriorityLow, Optional: true,
-	ResourceTypes: []string{"apps/v1/Deployment", "apps/v1/StatefulSet"}, Failures: celVPACoverage, OtherData: []guardrails.OtherData{otherVPAs},
+	ResourceTypes: []string{"apps/v1/Deployment", "apps/v1/StatefulSet"}, Failures: celVPACoverage, Event: guardrails.EventRelease, OtherData: []guardrails.OtherData{otherVPAs},
 	Fix: "cub manage autoscale ensure-vpa <space>/<unit>"}

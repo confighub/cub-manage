@@ -189,7 +189,7 @@ var Pack = guardrails.Pack{
 			Description: "Warns on a ClusterRole rule that can get, list or watch Secrets, or every resource of the core API group, with no resourceNames, when a ClusterRoleBinding grants the role, so its holders can read every Secret in every namespace. It reads the ClusterRoleBindings in the Unit and on the same cluster. Fix: drop Secrets from the rule if nothing reads them; otherwise grant them with a Role and RoleBinding in each namespace that holds them, or name them in resourceNames.",
 			Engine:      guardrails.EngineCEL, Priority: guardrails.PriorityHigh,
 			ResourceTypes: []string{"rbac.authorization.k8s.io/v1/ClusterRole"}, Failures: celSecretsClusterWide,
-			OtherData:   []guardrails.OtherData{otherClusterRoleBindings},
+			Event: guardrails.EventRelease, OtherData: []guardrails.OtherData{otherClusterRoleBindings},
 			Corresponds: []string{"CIS:5.1.2", "KS:C-0186"}},
 		optional(rbacCheck("CH-0410", "rbac-pod-create", guardrails.PriorityLow, "No creating pods",
 			"Warns on a rule that can create pods or the workloads that create them, which lets its holder run as any ServiceAccount of the namespace. Optional: deployment controllers need it. Fix: except the roles that need it.",
@@ -197,7 +197,7 @@ var Pack = guardrails.Pack{
 		{Control: "CH-0411", Name: "rbac-binding-role-exists", Rule: "rbac-binding-role-exists", DisplayName: "Bindings name a role on the cluster",
 			Description: "Warns on a RoleBinding or ClusterRoleBinding whose roleRef names no Role in its namespace, or no ClusterRole, on its cluster, so it grants nothing, often after a role was renamed. The ClusterRoles Kubernetes ships, cluster-admin, admin, edit, view and the system: ones, are taken to exist. Not checked for a Unit with no Target. Fix: correct the roleRef, or add the role.",
 			Engine:      guardrails.EngineCEL, Priority: guardrails.PriorityMedium, ResourceTypes: bindingTypes, Failures: celBindingRoleExists,
-			OtherData: []guardrails.OtherData{otherRoles}},
+			Event: guardrails.EventRelease, OtherData: []guardrails.OtherData{otherRoles}},
 		rbacCheck("CH-0412", "rbac-default-service-account-unbound", guardrails.PriorityMedium, "Default ServiceAccounts are not bound",
 			"Warns on a binding granting a role to a namespace's default ServiceAccount, which every pod naming no ServiceAccount runs as. Fix: create a ServiceAccount for the workload and bind that.",
 			celDefaultSAUnbound, bindingTypes, "CIS:5.1.5", "KS:C-0189"),
@@ -228,7 +228,8 @@ policy Space and enforced in each Space that opts into the group:
   rbac-default-service-account-unbound  no roles bound to a default ServiceAccount
   rbac-pod-create                       no creating pods (optional: --check)
 
-Triggers are created with Warn=true (advisory ValidationWarnings, never blocking), so
+Triggers are created with Warn=true (advisory, never blocking: ValidationWarnings on the Unit, or on the Release
+for a rule that checks across Units), so
 installing on an existing fleet never blocks anyone. Promote one to blocking once its warnings are worked down with:
   cub manage guardrails update <rule> --enforce
 

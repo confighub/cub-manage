@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/confighub/cub-manage/internal/celrule/celruletest"
+	"github.com/confighub/sdk/managerkit/guardrails"
 )
 
 // The basic pack installs, and each of its checks is described.
@@ -82,6 +83,20 @@ func TestServedAPI(t *testing.T) {
 
 // displayNamePattern is what the server accepts as a Trigger's DisplayName. A rule's is its
 // RuleInfo's, or its check's, which is also the name of the rule a check is separated into.
+// A check that reads other Units runs at Release, when it sees everything the Release bundles and
+// selects the other Units on the cluster as they stand then. Run on each change, it would read the
+// Units its Space's Triggers recorded when last refreshed, and miss those added since, such as
+// every Unit of a new variant.
+func TestChecksReadingOtherUnitsRunAtRelease(t *testing.T) {
+	for _, pack := range allPacks {
+		for _, check := range pack.Checks {
+			if len(check.OtherData) > 0 && check.Event != guardrails.EventRelease {
+				t.Errorf("check %s of the %s pack reads other Units, so it runs at %s", check.Name, pack.Group, guardrails.EventRelease)
+			}
+		}
+	}
+}
+
 var displayNamePattern = regexp.MustCompile(`^[A-Za-z0-9]([\-_ .|A-Za-z0-9]*[A-Za-z0-9.!?])?$`)
 
 func TestDisplayNamesAreValid(t *testing.T) {

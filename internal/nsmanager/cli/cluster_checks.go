@@ -29,7 +29,7 @@ func namespaceHas(control, name, displayName, kind, resourceType, key, why, fix 
 		Description: "Warns on a Namespace with no " + kind + " in it on its cluster, so " + why + ". Optional. The namespaces every cluster has, default and kube-system among them, are not checked, nor is a Unit with no Target. Fix: " + fix + ".",
 		Engine:      guardrails.EngineCEL, Priority: guardrails.PriorityLow, Optional: true,
 		ResourceTypes: []string{"v1/Namespace"}, Failures: failures,
-		OtherData: []guardrails.OtherData{reads}, Corresponds: corresponds}
+		Event: guardrails.EventRelease, OtherData: []guardrails.OtherData{reads}, Corresponds: corresponds}
 }
 
 var (

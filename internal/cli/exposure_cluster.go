@@ -113,4 +113,4 @@ var uniqueIngressHost = guardrails.Check{Control: "CH-0607", Name: "unique-ingre
 	DisplayName: "Routes claim their hosts and paths alone",
 	Description: "Warns on an Ingress path whose host and path another Ingress on its cluster claims too, and on a Traefik IngressRoute route whose rule matches a host and path a route of another IngressRoute matches, on an entry point they share, so which gets the traffic is up to the controller. An Ingress rule naming no host is not compared, nor is a Traefik rule with matchers other than Host, Path and PathPrefix, or with || or !, which can split the traffic between routes. Not checked for a Unit with no Target. Fix: give one of them another host or path.",
 	Engine:      guardrails.EngineCEL, Priority: guardrails.PriorityHigh, ResourceTypes: concat(ingressTypes, traefikRouteTypes), Failures: celUniqueIngressHost,
-	OtherData: []guardrails.OtherData{otherRoutes}, Corresponds: []string{"GK:uniqueingresshost", "KY:unique-ingress-paths"}}
+	Event: guardrails.EventRelease, OtherData: []guardrails.OtherData{otherRoutes}, Corresponds: []string{"GK:uniqueingresshost", "KY:unique-ingress-paths"}}
