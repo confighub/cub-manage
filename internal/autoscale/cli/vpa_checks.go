@@ -50,7 +50,7 @@ var (
 		orEmpty("a.?spec.?metrics") + ".filter(m, m.?type.orValue('') == 'ContainerResource').map(m, m.?containerResource.?name.orValue('')) + " +
 		"(a.?spec.?targetCPUUtilizationPercentage.orValue(null) != null ? ['cpu'] : []))"
 
-	conflicting = celrule.Other(otherAutoscalers.Key) + ".filter(a, " + scalesVPATarget + " && " + scalesOn + ".exists(m, m in " + vpaControlled + "))"
+	conflicting = celrule.OnCluster(otherAutoscalers) + ".filter(a, " + scalesVPATarget + " && " + scalesOn + ".exists(m, m in " + vpaControlled + "))"
 
 	// celVPAHPAConflict fails a VPA that changes pods' requests of a workload an HPA or
 	// ScaledObject scales on the same resource: the VPA raises the requests, utilization
@@ -62,11 +62,11 @@ var (
 
 	// celVPACoverage fails a Deployment or StatefulSet that no VerticalPodAutoscaler on its
 	// cluster targets. A Unit with no Target is on no known cluster, so it passes.
-	celVPACoverage = celrule.When(celrule.OnACluster+" && !"+celrule.Other(otherVPAs.Key)+".exists(v, "+
+	celVPACoverage = celrule.When(celrule.OnACluster+" && !"+celrule.OnCluster(otherVPAs)+".exists(v, "+
 		celrule.NamespaceOf("v")+" == "+celrule.NamespaceOf("r")+" && v.?spec.?targetRef.?name.orValue('') == r.metadata.name && "+
 		"v.?spec.?targetRef.?kind.orValue('') == r.kind)",
 		"["+celrule.Failure(celrule.Lit("metadata.name"), celrule.Some("r.metadata.name"),
-			"'no VerticalPodAutoscaler on the cluster recommends requests for ' + r.kind + ' ' + r.metadata.name")+"]")
+			"'no VerticalPodAutoscaler on the cluster recommends requests for ' + r.kind + ' ' + r.metadata.name + "+celrule.ReadNote(otherVPAs, "VerticalPodAutoscalers"))+"]")
 )
 
 var vpaHPAConflict = guardrails.Check{Control: "CH-1204", Name: "autoscale-vpa-hpa-conflict", Rule: "autoscale-vpa-hpa-conflict",

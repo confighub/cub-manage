@@ -27,7 +27,7 @@ var ingressConflicts = func() string {
 	paths := orEmptyList(rules+"[i].?http.orValue({})", "paths")
 	host := rules + "[i].host"
 	path := paths + "[j].?path.orValue('/')"
-	claimants := celrule.Other(otherRoutes.Key) + ".filter(o, o.kind == 'Ingress' && !" + sameResource + " && " + orEmptyList("o.spec", "rules") +
+	claimants := celrule.OnCluster(otherRoutes) + ".filter(o, o.kind == 'Ingress' && !" + sameResource + " && " + orEmptyList("o.spec", "rules") +
 		".exists(or, or.?host.orValue('') == " + host + " && " + orEmptyList("or.?http.orValue({})", "paths") +
 		".exists(op, op.?path.orValue('/') == " + path + "))).map(o, " + celrule.NamespaceOf("o") + " + '/' + o.metadata.name)"
 	// Each path's claimants are found once, then named.
@@ -93,7 +93,7 @@ var traefikConflicts = func() string {
 	entryPoints := func(x string) string { return orEmptyList(x+".spec", "entryPoints") }
 	shareEntryPoint := "(size(" + entryPoints("r") + ") == 0 || size(" + entryPoints("o") + ") == 0 || sets.intersects(" +
 		entryPoints("r") + ", " + entryPoints("o") + "))"
-	claimants := celrule.Other(otherRoutes.Key) + ".filter(o, o.kind == 'IngressRoute' && !" + sameResource + " && " + shareEntryPoint +
+	claimants := celrule.OnCluster(otherRoutes) + ".filter(o, o.kind == 'IngressRoute' && !" + sameResource + " && " + shareEntryPoint +
 		" && " + orEmptyList("o.spec", "routes") + ".exists(or, " + traefikConflict(match, "or.?match.orValue('')") + "))" +
 		".map(o, " + celrule.NamespaceOf("o") + " + '/' + o.metadata.name)"
 	// Each route's claimants are found once, then named.

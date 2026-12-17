@@ -30,26 +30,26 @@ var (
 	// automountServiceAccountToken, or, unset, the ServiceAccount's, which is true unless set
 	// false, as it is for one ConfigHub does not hold.
 	mountsToken = "(" + celrule.PodSpecOf("r") + ".?automountServiceAccountToken.orValue(null) != null ? " +
-		celrule.PodSpecOf("r") + ".automountServiceAccountToken == true : !" + celrule.Other(otherServiceAccounts.Key) +
+		celrule.PodSpecOf("r") + ".automountServiceAccountToken == true : !" + celrule.OnCluster(otherServiceAccounts) +
 		".exists(s, " + celrule.NamespaceOf("s") + " == " + celrule.NamespaceOf("r") + " && s.metadata.name == " + serviceAccount +
 		" && s.?automountServiceAccountToken.orValue(true) == false))"
 
 	// bound: a RoleBinding or ClusterRoleBinding names the pod's ServiceAccount as a subject. A
 	// RoleBinding's subject is in the binding's namespace unless it names another.
-	bound = celrule.Other(otherBindings.Key) + ".exists(b, (b.?subjects.orValue(null) == null ? [] : b.subjects).exists(s, " +
+	bound = celrule.OnCluster(otherBindings) + ".exists(b, (b.?subjects.orValue(null) == null ? [] : b.subjects).exists(s, " +
 		"s.?kind.orValue('') == 'ServiceAccount' && s.?name.orValue('') == " + serviceAccount + " && " +
 		"(s.?namespace.orValue('') != '' ? s.namespace : b.kind == 'RoleBinding' ? " + celrule.NamespaceOf("b") + " : '') == " +
 		celrule.NamespaceOf("r") + "))"
 
 	celServiceAccountToken = celrule.When(celrule.OnACluster+" && podLabels(r) != null && "+mountsToken+" && !"+bound,
 		"["+celrule.Failure(celrule.PodSpecPath()+" + '.automountServiceAccountToken'", celrule.PodSpecOf("r")+".?automountServiceAccountToken",
-			"'the pods mount the token of ServiceAccount ' + "+serviceAccount+" + ', which nothing binds to a role, so they need none'")+"]")
+			"'the pods mount the token of ServiceAccount ' + "+serviceAccount+" + ', which nothing binds to a role, so they need none' + "+celrule.ReadNote(otherBindings, "RoleBindings or ClusterRoleBindings"))+"]")
 )
 
 // replicasOf is how many pods the workload w runs: its autoscaler's minimum when one scales it,
 // otherwise its replicas, 1 when unset.
 func replicasOf(w string) string {
-	scaling := celrule.Other(otherAutoscalers.Key) + ".filter(a, " + celrule.Scales("a", w) + ")"
+	scaling := celrule.OnCluster(otherAutoscalers) + ".filter(a, " + celrule.Scales("a", w) + ")"
 	return "(size(" + scaling + ") > 0 ? " + scaling + ".map(a, " + celrule.MinReplicas("a") + ")[0] : int(" +
 		w + ".?spec.?replicas.orValue(1)))"
 }
@@ -59,7 +59,7 @@ func replicasOf(w string) string {
 const replicatedKinds = "['Deployment', 'StatefulSet', 'ReplicaSet', 'ReplicationController', 'Rollout', 'Pod']"
 
 var (
-	budgetSelected = celrule.Other(otherWorkloads.Key) + ".filter(w, " + celrule.NamespaceOf("w") + " == " + celrule.NamespaceOf("r") +
+	budgetSelected = celrule.OnCluster(otherWorkloads) + ".filter(w, " + celrule.NamespaceOf("w") + " == " + celrule.NamespaceOf("r") +
 		" && podLabels(w) != null && r.?spec.?selector.orValue(null) != null && selects(r.spec.selector, podLabels(w)))"
 	// budgetPods is how many pods the budget selects, summed as the size of a list of that many.
 	budgetPods   = "size(" + budgetSelected + ".map(w, w.kind == 'Pod' ? [0] : lists.range(" + replicasOf("w") + ")).flatten())"
@@ -78,7 +78,7 @@ var (
 			"'minAvailable ' + string("+minAvailable+") + ' keeps all ' + string("+budgetPods+") + ' of the pods it selects, so none can be evicted and a node drain waits forever'")+"]")
 
 	// autoscaled: an autoscaler on the Unit's cluster scales r.
-	autoscaled          = celrule.OnACluster + " && " + celrule.Other(otherAutoscalers.Key) + ".exists(a, " + celrule.Scales("a", "r") + ")"
+	autoscaled          = celrule.OnACluster + " && " + celrule.OnCluster(otherAutoscalers) + ".exists(a, " + celrule.Scales("a", "r") + ")"
 	inListedEnvironment = "params['replicas.environments'].split(',').exists(e, e.trim().lowerAscii() == " + spaceLabels +
 		"[?'Environment'].orValue('').lowerAscii())"
 

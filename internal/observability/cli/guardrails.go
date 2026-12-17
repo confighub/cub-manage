@@ -43,18 +43,18 @@ var otherServices = guardrails.OtherData{Key: "services", ResourceTypes: []strin
 // celServiceMonitorSelects fails a ServiceMonitor that selects no Service on its cluster, so it
 // scrapes nothing: most often a label renamed or misspelled. A Unit with no Target passes.
 var celServiceMonitorSelects = celrule.When(
-	celrule.OnACluster+" && !"+celrule.Other(otherServices.Key)+".exists(s, "+monitorSelects("r", "s")+")",
+	celrule.OnACluster+" && !"+celrule.OnCluster(otherServices)+".exists(s, "+monitorSelects("r", "s")+")",
 	"["+celrule.Failure("'spec.selector'", "r.?spec.?selector",
-		"'the ServiceMonitor selects no Service on the cluster, so it scrapes nothing'")+"]")
+		"'the ServiceMonitor selects no Service on the cluster, so it scrapes nothing' + "+celrule.ReadNote(otherServices, "Services"))+"]")
 
 // celServiceMonitorCoverage fails a Service that no ServiceMonitor on its cluster selects. Its
 // rule checks only the Services declaring the prometheus intent: whether Prometheus is to scrape a
 // Service is the owner's decision, which no port name tells reliably. A Unit with no Target is on
 // no known cluster, so it passes.
 var celServiceMonitorCoverage = celrule.When(
-	celrule.OnACluster+" && !"+celrule.Other(otherMonitors.Key)+".exists(m, "+monitors+")",
+	celrule.OnACluster+" && !"+celrule.OnCluster(otherMonitors)+".exists(m, "+monitors+")",
 	"["+celrule.Failure("'metadata.labels'", "r.?metadata.?labels",
-		"'no ServiceMonitor selects this Service, which declares the prometheus intent, in namespace ' + "+celrule.NamespaceOf("r"))+"]")
+		"'no ServiceMonitor selects this Service, which declares the prometheus intent, in namespace ' + "+celrule.NamespaceOf("r")+" + "+celrule.ReadNote(otherMonitors, "ServiceMonitors"))+"]")
 
 var Pack = guardrails.Pack{
 	Group: "observability",

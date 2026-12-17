@@ -8,16 +8,62 @@ import (
 	"strings"
 
 	"github.com/confighub/sdk/configkit/k8skit"
+	"github.com/confighub/sdk/managerkit/guardrails"
 )
 
 // A check that reads other resources -- the NetworkPolicies selecting a workload, the
 // PodDisruptionBudgets guarding it -- declares them as the check's OtherData. The rule's
 // Trigger then selects, for each Space, the resources of those types released to the same
-// Target, and vet-cel passes them as other.<key>, along with the Unit's own.
+// Target, and vet-cel passes them as other.<key>, along with the Unit's own as resources. A check
+// reads the two together with OnCluster.
 
-// Other is the list of resources passed under key, empty when none were.
+// Other is the list of resources passed under key, empty when none were. A check reads
+// OnCluster instead, which adds the Unit's own.
 func Other(key string) string {
 	return "other.?" + key + ".orValue([])"
+}
+
+// OnCluster is the list of resources on the Unit's cluster of the types a check reads as data:
+// the Unit's own resources, and those its selection passed from other Units. A Unit's own
+// resources are on its cluster too, and the selection does not pass them until it holds the
+// Unit, which it does from the next refresh of the Space's Triggers after the Unit is added, so a
+// binding and the Role it names in one Unit find each other in a new variant. The Unit's own, when
+// the selection holds it, are left out of what the selection passed, by where each came from, so
+// that a check counting resources counts each once.
+func OnCluster(data guardrails.OtherData) string {
+	other, origins := Other(data.Key), "otherOrigins.?"+data.Key+".orValue([])"
+	fromOtherUnits := "lists.range(size(" + other + ")).filter(i, size(" + origins + ") != size(" + other + ") || " +
+		"string(" + origins + "[i].?UnitID.orValue('')) != string(functionContext.?UnitID.orValue('-'))).map(i, " + other + "[i])"
+	return "(" + ownOfType(data) + " + " + fromOtherUnits + ")"
+}
+
+// ownOfType is the list of the Unit's own resources of the types data reads. data's WhereResource
+// narrows the resources a selection passes, and cannot be applied to the Unit's own here, so with
+// one the list is empty and only the selection's are read.
+func ownOfType(data guardrails.OtherData) string {
+	if data.WhereResource != "" {
+		return "[]"
+	}
+	types := make([]string, 0, len(data.ResourceTypes))
+	for _, t := range data.ResourceTypes {
+		types = append(types, Lit(t))
+	}
+	return "resources.filter(x, x.?apiVersion.orValue('') + '/' + x.?kind.orValue('') in [" + strings.Join(types, ", ") + "])"
+}
+
+// ReadNote is a CEL string to append to the detail of a failure for something a check did not
+// find among the resources of data OnCluster, which plural names, such as 'ServiceAccounts'. It
+// says when the check found none of them, or none in the Units of the checked Unit's Space, and
+// is empty otherwise. A Space's Triggers read the Units on its cluster as of their last refresh,
+// so a resource in another Unit added since -- as every Unit of a new variant is, cloned in after
+// its Space is created -- is not read, and the check reports it missing until the Triggers are
+// refreshed. The note tells that apart from a resource that is missing.
+func ReadNote(data guardrails.OtherData, plural string) string {
+	fromThisSpace := "(size(" + ownOfType(data) + ") > 0 || otherOrigins.?" + data.Key +
+		".orValue([]).exists(o, string(o.?SpaceID.orValue('')) == string(functionContext.?SpaceID.orValue('-'))))"
+	refresh := ", and reads the other Units on the cluster as of the last refresh of the Triggers of the Space: refresh them if Units were added since"
+	return "(size(" + OnCluster(data) + ") == 0 ? " + Lit("; the check found no "+plural+" on the cluster"+refresh) +
+		" : !" + fromThisSpace + " ? " + Lit("; the check found no "+plural+" in the Units of this Space"+refresh) + " : '')"
 }
 
 // OnACluster says the Unit is released to a Target, and so is on a cluster whose other

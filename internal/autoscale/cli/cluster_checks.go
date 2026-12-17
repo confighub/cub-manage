@@ -13,7 +13,7 @@ import (
 var otherWorkloads = guardrails.OtherData{Key: "workloads", ResourceTypes: celrule.WorkloadTypes()}
 
 var (
-	scaleTargets = celrule.Other(otherWorkloads.Key) + ".filter(w, " + celrule.Scales("r", "w") + ")"
+	scaleTargets = celrule.OnCluster(otherWorkloads) + ".filter(w, " + celrule.Scales("r", "w") + ")"
 	targetKind   = "(r.kind == 'ScaledObject' ? r.?spec.?scaleTargetRef.?kind.orValue('Deployment') : r.?spec.?scaleTargetRef.?kind.orValue(''))"
 
 	// unrequested is whether some container of a target does not request the resource, a CEL
@@ -48,7 +48,7 @@ var (
 	celAutoscaleTarget = celrule.When(celrule.OnACluster,
 		"(size("+scaleTargets+") == 0 ? ["+
 			celrule.Failure("'spec.scaleTargetRef'", "r.?spec.?scaleTargetRef",
-				"'no ' + "+targetKind+" + ' ' + r.?spec.?scaleTargetRef.?name.orValue('') + ' in namespace ' + "+celrule.NamespaceOf("r")+" + ' on the cluster to scale'")+
+				"'no ' + "+targetKind+" + ' ' + r.?spec.?scaleTargetRef.?name.orValue('') + ' in namespace ' + "+celrule.NamespaceOf("r")+" + ' on the cluster to scale' + "+celrule.ReadNote(otherWorkloads, "workloads"))+
 			"] : ("+scaleTargets+".exists(w, w.?spec.?replicas.orValue(null) != null) ? ["+
 			celrule.Failure("'spec.scaleTargetRef'", celrule.Some("r.spec.scaleTargetRef"),
 				"'the target sets replicas, which each apply resets the scale to'")+

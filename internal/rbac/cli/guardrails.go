@@ -101,7 +101,7 @@ var otherClusterRoleBindings = guardrails.OtherData{Key: "clusterRoleBindings",
 // rbac-secrets-access warns on. The binding is looked for among the Unit's own resources and
 // those on its cluster, so a Unit with no Target is checked against the bindings beside it.
 var celSecretsClusterWide = func() string {
-	bindings := "(resources + " + celrule.Other(otherClusterRoleBindings.Key) + ").filter(b, b.?kind.orValue('') == 'ClusterRoleBinding' && " +
+	bindings := celrule.OnCluster(otherClusterRoleBindings) + ".filter(b, b.?kind.orValue('') == 'ClusterRoleBinding' && " +
 		"b.?roleRef.?kind.orValue('') == 'ClusterRole' && b.?roleRef.?name.orValue('') == r.metadata.name)"
 	readsEverySecret := "has(r.rules[i].resources) && r.rules[i].resources.exists(x, x in ['secrets', '*']) && " +
 		"has(r.rules[i].apiGroups) && r.rules[i].apiGroups.exists(g, g in ['', '*']) && " +
@@ -130,15 +130,15 @@ var celBindingRoleExists = func() string {
 		builtinRoles = append(builtinRoles, celrule.Lit(namespace)+": ["+strings.Join(names, ", ")+"]")
 	}
 	roleExists := "(r.roleRef.name in {" + strings.Join(builtinRoles, ", ") + "}[?" + celrule.NamespaceOf("r") + "].orValue([]) || " +
-		celrule.Other(otherRoles.Key) + ".exists(o, o.kind == 'Role' && " + celrule.NamespaceOf("o") + " == " +
+		celrule.OnCluster(otherRoles) + ".exists(o, o.kind == 'Role' && " + celrule.NamespaceOf("o") + " == " +
 		celrule.NamespaceOf("r") + " && o.metadata.name == r.roleRef.name))"
 	clusterRoleExists := "(r.roleRef.name in [" + strings.Join(builtin, ", ") + "] || r.roleRef.name.startsWith('system:') || " +
-		celrule.Other(otherRoles.Key) + ".exists(o, o.kind == 'ClusterRole' && o.metadata.name == r.roleRef.name))"
+		celrule.OnCluster(otherRoles) + ".exists(o, o.kind == 'ClusterRole' && o.metadata.name == r.roleRef.name))"
 	return celrule.When(celrule.OnACluster+" && r.?roleRef.?name.orValue('') != '' && !(r.roleRef.?kind.orValue('') == 'ClusterRole' ? "+
 		clusterRoleExists+" : "+roleExists+")",
 		"["+celrule.Failure("'roleRef.name'", celrule.Some("r.roleRef.name"),
 			"'no ' + r.roleRef.?kind.orValue('Role') + ' ' + r.roleRef.name + (r.roleRef.?kind.orValue('') == 'ClusterRole' ? '' : ' in namespace ' + "+
-				celrule.NamespaceOf("r")+") + ' on the cluster, so the binding grants nothing'")+"]")
+				celrule.NamespaceOf("r")+") + ' on the cluster, so the binding grants nothing' + "+celrule.ReadNote(otherRoles, "Roles or ClusterRoles"))+"]")
 }()
 
 func rbacCheck(control, name, priority, displayName, description, failures string, types []string, corresponds ...string) guardrails.Check {
