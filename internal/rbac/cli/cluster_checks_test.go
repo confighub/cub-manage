@@ -44,6 +44,18 @@ func TestBindingRoleExists(t *testing.T) {
 	celruletest.Expect(t, celruletest.EvalCheckOther(t, onCluster, nil, nil, check, reader), "roleRef.name")
 	// A built-in ClusterRole's name as a Role is not built in.
 	celruletest.Expect(t, celruletest.EvalCheckOther(t, onCluster, nil, nil, check, binding("RoleBinding", "Role", "admin")), "roleRef.name")
+
+	// A check that read no roles says so, since a Space whose Triggers were refreshed before its
+	// Units were added reads none of them.
+	result = celruletest.EvalCheckOther(t, onCluster, nil, nil, check, binding("RoleBinding", "Role", "writer"))
+	if len(result.Details) != 1 || !strings.Contains(result.Details[0], "the check found no Roles or ClusterRoles on the cluster") {
+		t.Errorf("details = %q, want one saying the check read no roles", result.Details)
+	}
+
+	// A Role in the binding's own Unit is on the cluster, whether or not the Space's selection
+	// holds the Unit yet.
+	celruletest.Expect(t, celruletest.EvalCheckBeside(t, onCluster, nil, nil,
+		[]string{role("Role", "shop", "writer")}, check, binding("RoleBinding", "Role", "writer")))
 }
 
 // A ClusterRole that can read Secrets fails only where a ClusterRoleBinding grants it, which lets

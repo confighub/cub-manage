@@ -55,8 +55,17 @@ func EvalWith(t *testing.T, functionContext, params map[string]any, expression, 
 }
 
 // Other are the resources a check reads besides the one it checks, by OtherData key, each in
-// YAML, as a selection would pass them.
+// YAML, as a selection would pass them. Each comes from a Unit of the Space OtherSpaceID, other
+// than the one checked.
 type Other map[string][]string
+
+// OtherSpaceID is the Space of the Units the Other resources come from. A FunctionContext with it
+// as SpaceID checks a Unit of the same Space; one with another, or none, a Unit of another.
+const OtherSpaceID = "4d6b2a1e-0000-4000-8000-0000000000a1"
+
+// OtherUnitID is the Unit the Other resources come from. A FunctionContext with it as UnitID
+// checks that Unit, as when the selection holds the Unit checked.
+const OtherUnitID = "4d6b2a1e-0000-4000-8000-0000000000c1"
 
 // evalOther evaluates expression on the resource in resourceYAML with the other resources, in a
 // Unit that holds the resources in beside too, as vet-cel passes them all as resources.
@@ -87,7 +96,7 @@ func evalOther(t *testing.T, functionContext, params map[string]any, other Other
 				t.Fatalf("other %s: %v", key, err)
 			}
 			others[key] = append(others[key], decoded)
-			origins[key] = append(origins[key], map[string]any{})
+			origins[key] = append(origins[key], map[string]any{"SpaceID": OtherSpaceID, "UnitID": OtherUnitID})
 		}
 	}
 	activation := generic.CELActivation(resource, params, functionContext)

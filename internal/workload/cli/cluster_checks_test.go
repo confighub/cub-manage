@@ -64,6 +64,11 @@ func TestPDBAllowsEviction(t *testing.T) {
 	if len(result.Details) != 1 || !strings.Contains(result.Details[0], "keeps all 3") {
 		t.Errorf("details = %q, want one saying it keeps all 3", result.Details)
 	}
+	// The budget's own Unit, held by the selection too, has its pods counted once: the
+	// selection's copy is left out for the Unit's own resources.
+	ownUnit := map[string]any{"TargetID": clusterContext["TargetID"], "UnitID": celruletest.OtherUnitID}
+	celruletest.Expect(t, celruletest.EvalCheckBeside(t, ownUnit, nil, three, []string{deploymentOf("web", "3")}, check, pdb("minAvailable: 3")),
+		"spec.minAvailable")
 	// A percentage rounds up: 67% of 3 is 3, 50% is 2.
 	celruletest.Expect(t, celruletest.EvalCheckOther(t, clusterContext, nil, three, check, pdb("minAvailable: 67%")), "spec.minAvailable")
 	celruletest.Expect(t, celruletest.EvalCheckOther(t, clusterContext, nil, three, check, pdb("minAvailable: 50%")))

@@ -7,8 +7,8 @@ package cli
 // ConfigMap or claim, an Ingress's backend Service, a StatefulSet's Service -- names a resource
 // on the cluster, and a Service's selector selects some pods. Each is a rule of its own, reading
 // only the resources it names as OtherData, which its rule's Trigger selects for each Space from
-// the Units released to the same Target. A Unit with no Target is on no known cluster, so the
-// checks pass it.
+// the Units released to the same Target, and those of the type in the Unit itself. A Unit with no
+// Target is on no known cluster, so the checks pass it.
 //
 // What the cluster makes itself is not looked for: the default ServiceAccount, and the
 // kube-root-ca.crt ConfigMap in every namespace. A reference marked optional may name nothing.
@@ -29,9 +29,10 @@ var (
 	otherWorkloads       = guardrails.OtherData{Key: "workloads", ResourceTypes: celrule.WorkloadTypes()}
 )
 
-// namedIn is whether a resource of the OtherData key in r's namespace has the name, a CEL string.
-func namedIn(key, name string) string {
-	return celrule.Other(key) + ".exists(o, " + celrule.NamespaceOf("o") + " == " + celrule.NamespaceOf("r") +
+// namedIn is whether a resource on the cluster of the types data reads, in r's namespace, has
+// the name, a CEL string.
+func namedIn(data guardrails.OtherData, name string) string {
+	return celrule.OnCluster(data) + ".exists(o, " + celrule.NamespaceOf("o") + " == " + celrule.NamespaceOf("r") +
 		" && o.metadata.name == " + name + ")"
 }
 
@@ -48,26 +49,29 @@ var (
 	serviceAccount = celrule.ServiceAccountOf("r")
 
 	celServiceAccountExists = celrule.When(
-		celrule.OnACluster+" && podLabels(r) != null && "+serviceAccount+" != 'default' && !"+namedIn(otherServiceAccounts.Key, serviceAccount),
+		celrule.OnACluster+" && podLabels(r) != null && "+serviceAccount+" != 'default' && !"+namedIn(otherServiceAccounts, serviceAccount),
 		"["+celrule.Failure(podSpecPath+" + '.serviceAccountName'", celrule.Some(serviceAccount),
-			"'no ServiceAccount ' + "+serviceAccount+" + ' in namespace ' + "+celrule.NamespaceOf("r")+" + ' on the cluster'")+"]")
+			"'no ServiceAccount ' + "+serviceAccount+" + ' in namespace ' + "+celrule.NamespaceOf("r")+" + ' on the cluster' + "+celrule.ReadNote(otherServiceAccounts, "ServiceAccounts"))+"]")
 
 	// configMapExists is whether the ConfigMap name, a CEL string, is on the cluster in r's
 	// namespace, or is the one the cluster makes in each.
 	configMapExists = func(name string) string {
-		return "(" + name + " == 'kube-root-ca.crt' || " + namedIn(otherConfigMaps.Key, name) + ")"
+		return "(" + name + " == 'kube-root-ca.crt' || " + namedIn(otherConfigMaps, name) + ")"
 	}
+
+	// configMapsRead is the note on what configmap-exists read, for its failures' details.
+	configMapsRead = celrule.ReadNote(otherConfigMaps, "ConfigMaps")
 
 	celConfigMapExists = celrule.When(celrule.OnACluster+" && podLabels(r) != null",
 		orEmptyList(podSpec, "volumes")+".filter(v, v.?configMap.?name.orValue('') != '' && !v.?configMap.?optional.orValue(false) && !"+configMapExists("v.configMap.name")+").map(v, "+
 			celrule.Failure(podSpecPath+" + '.volumes.?name=' + v.name + '.configMap.name'", celrule.Some("v.configMap.name"),
-				"'volume ' + v.name + ' names no ConfigMap ' + v.configMap.name + ' in namespace ' + "+celrule.NamespaceOf("r"))+")"+
+				"'volume ' + v.name + ' names no ConfigMap ' + v.configMap.name + ' in namespace ' + "+celrule.NamespaceOf("r")+" + "+configMapsRead)+")"+
 			" + "+containerConfigMapFailures("containers")+" + "+containerConfigMapFailures("initContainers"))
 
 	celClaimExists = celrule.When(celrule.OnACluster+" && podLabels(r) != null",
-		orEmptyList(podSpec, "volumes")+".filter(v, v.?persistentVolumeClaim.?claimName.orValue('') != '' && !"+namedIn(otherClaims.Key, "v.persistentVolumeClaim.claimName")+").map(v, "+
+		orEmptyList(podSpec, "volumes")+".filter(v, v.?persistentVolumeClaim.?claimName.orValue('') != '' && !"+namedIn(otherClaims, "v.persistentVolumeClaim.claimName")+").map(v, "+
 			celrule.Failure(podSpecPath+" + '.volumes.?name=' + v.name + '.persistentVolumeClaim.claimName'", celrule.Some("v.persistentVolumeClaim.claimName"),
-				"'volume ' + v.name + ' names no PersistentVolumeClaim ' + v.persistentVolumeClaim.claimName + ' in namespace ' + "+celrule.NamespaceOf("r"))+")")
+				"'volume ' + v.name + ' names no PersistentVolumeClaim ' + v.persistentVolumeClaim.claimName + ' in namespace ' + "+celrule.NamespaceOf("r")+" + "+celrule.ReadNote(otherClaims, "PersistentVolumeClaims"))+")")
 
 	celIngressBackendExists = celrule.When(celrule.OnACluster,
 		"(r.?spec.?defaultBackend.?service.?name.orValue('') != '' ? "+backendFailures("r.spec.defaultBackend.service", "'spec.defaultBackend.service'")+" : []) + "+
@@ -77,19 +81,19 @@ var (
 			").flatten()).flatten()")
 
 	celStatefulSetServiceExists = celrule.When(
-		celrule.OnACluster+" && r.?spec.?serviceName.orValue('') != '' && !"+namedIn(otherServices.Key, "r.spec.serviceName"),
+		celrule.OnACluster+" && r.?spec.?serviceName.orValue('') != '' && !"+namedIn(otherServices, "r.spec.serviceName"),
 		"["+celrule.Failure("'spec.serviceName'", celrule.Some("r.spec.serviceName"),
-			"'no Service ' + r.spec.serviceName + ' in namespace ' + "+celrule.NamespaceOf("r")+" + ' governs the StatefulSet'")+"]")
+			"'no Service ' + r.spec.serviceName + ' in namespace ' + "+celrule.NamespaceOf("r")+" + ' governs the StatefulSet' + "+celrule.ReadNote(otherServices, "Services"))+"]")
 
 	// A Service's selector is a map of labels, all of which a pod must have. One with none, or
 	// an ExternalName Service, selects no pods by design.
 	serviceSelector       = "(r.?spec.?selector.orValue(null) == null ? {} : r.spec.selector)"
 	celServiceSelectsPods = celrule.When(
 		celrule.OnACluster+" && r.?spec.?type.orValue('') != 'ExternalName' && size("+serviceSelector+") > 0 && "+
-			"!"+celrule.Other(otherWorkloads.Key)+".exists(w, "+celrule.NamespaceOf("w")+" == "+celrule.NamespaceOf("r")+" && podLabels(w) != null && "+
+			"!"+celrule.OnCluster(otherWorkloads)+".exists(w, "+celrule.NamespaceOf("w")+" == "+celrule.NamespaceOf("r")+" && podLabels(w) != null && "+
 			serviceSelector+".all(k, k in podLabels(w) && string(podLabels(w)[k]) == string("+serviceSelector+"[k])))",
 		"["+celrule.Failure("'spec.selector'", celrule.Some(serviceSelector),
-			"'the selector selects no workload in namespace ' + "+celrule.NamespaceOf("r"))+"]")
+			"'the selector selects no workload in namespace ' + "+celrule.NamespaceOf("r")+" + "+celrule.ReadNote(otherWorkloads, "workloads"))+"]")
 )
 
 // containerConfigMapFailures fails each ConfigMap a container of the list, containers or
@@ -101,13 +105,13 @@ func containerConfigMapFailures(list string) string {
 		".filter(e, e.?valueFrom.?configMapKeyRef.?name.orValue('') != '' && !e.valueFrom.configMapKeyRef.?optional.orValue(false) && !" +
 		configMapExists("e.valueFrom.configMapKeyRef.name") + ").map(e, " +
 		celrule.Failure(containerPath+" + '.env.?name=' + e.name + '.valueFrom.configMapKeyRef.name'", celrule.Some("e.valueFrom.configMapKeyRef.name"),
-			"'container ' + c.name + ' reads ' + e.name + ' from no ConfigMap ' + e.valueFrom.configMapKeyRef.name + ' in namespace ' + "+celrule.NamespaceOf("r")) +
+			"'container ' + c.name + ' reads ' + e.name + ' from no ConfigMap ' + e.valueFrom.configMapKeyRef.name + ' in namespace ' + "+celrule.NamespaceOf("r")+" + "+configMapsRead) +
 		")).flatten()"
 	envFrom := containers + ".map(c, lists.range(size(" + orEmptyList("c", "envFrom") + ")).filter(j, " +
 		"c.envFrom[j].?configMapRef.?name.orValue('') != '' && !c.envFrom[j].configMapRef.?optional.orValue(false) && !" +
 		configMapExists("c.envFrom[j].configMapRef.name") + ").map(j, " +
 		celrule.Failure(containerPath+" + '.envFrom.' + string(j) + '.configMapRef.name'", celrule.Some("c.envFrom[j].configMapRef.name"),
-			"'container ' + c.name + ' reads its environment from no ConfigMap ' + c.envFrom[j].configMapRef.name + ' in namespace ' + "+celrule.NamespaceOf("r")) +
+			"'container ' + c.name + ' reads its environment from no ConfigMap ' + c.envFrom[j].configMapRef.name + ' in namespace ' + "+celrule.NamespaceOf("r")+" + "+configMapsRead) +
 		")).flatten()"
 	return env + " + " + envFrom
 }
@@ -115,7 +119,7 @@ func containerConfigMapFailures(list string) string {
 // backendFailures fails an Ingress backend service, the CEL expression svc at path, a CEL
 // string, that names no Service in the namespace, or a port the Service does not have.
 func backendFailures(svc, path string) string {
-	named := celrule.Other(otherServices.Key) + ".filter(s, " + celrule.NamespaceOf("s") + " == " + celrule.NamespaceOf("r") +
+	named := celrule.OnCluster(otherServices) + ".filter(s, " + celrule.NamespaceOf("s") + " == " + celrule.NamespaceOf("r") +
 		" && s.metadata.name == " + svc + ".name)"
 	hasPort := named + ".exists(s, " + orEmptyList("s.spec", "ports") + ".exists(p, " +
 		"(" + svc + ".?port.?number.orValue(0) != 0 && int(p.?port.orValue(0)) == int(" + svc + ".port.number)) || " +
@@ -123,7 +127,7 @@ func backendFailures(svc, path string) string {
 	namesPort := "(" + svc + ".?port.?number.orValue(0) != 0 || " + svc + ".?port.?name.orValue('') != '')"
 	return "(size(" + named + ") == 0 ? [" +
 		celrule.Failure(path+" + '.name'", celrule.Some(svc+".name"),
-			"'the backend names no Service ' + "+svc+".name + ' in namespace ' + "+celrule.NamespaceOf("r")) +
+			"'the backend names no Service ' + "+svc+".name + ' in namespace ' + "+celrule.NamespaceOf("r")+" + "+celrule.ReadNote(otherServices, "Services")) +
 		"] : " + namesPort + " && !" + hasPort + " ? [" +
 		celrule.Failure(path+" + '.port'", celrule.Some(svc+".port"),
 			"'the Service ' + "+svc+".name + ' has no such port'") +

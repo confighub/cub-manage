@@ -67,11 +67,11 @@ var (
 	// selects none. A Unit with no Target is on no known cluster, so it passes.
 	celPDBCoverage = celrule.When(
 		celrule.OnACluster+" && r.?spec.?replicas.orValue(1) > 1 && podLabels(r) != null && "+
-			"!"+celrule.Other(otherPDBs.Key)+".exists(b, "+celrule.NamespaceOf("b")+" == "+celrule.NamespaceOf("r")+
+			"!"+celrule.OnCluster(otherPDBs)+".exists(b, "+celrule.NamespaceOf("b")+" == "+celrule.NamespaceOf("r")+
 			" && b.?spec.?selector.orValue(null) != null && selects(b.spec.selector, podLabels(r)))",
 		"["+celrule.Failure(celrule.PodLabelsPath(), celrule.Some("podLabels(r)"),
 			"'runs ' + string(int(r.spec.replicas)) + ' replicas, and no PodDisruptionBudget in namespace ' + "+
-				celrule.NamespaceOf("r")+" + ' selects its pods'")+"]")
+				celrule.NamespaceOf("r")+" + ' selects its pods' + "+celrule.ReadNote(otherPDBs, "PodDisruptionBudgets"))+"]")
 )
 
 // databaseImage matches an image of a common database server by its repository

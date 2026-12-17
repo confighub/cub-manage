@@ -94,7 +94,7 @@ func peerMatches(peer, w, policyNamespace string) string {
 	namespace := celrule.NamespaceOf(w)
 	return "((" + present(peer, "podSelector") + " || " + present(peer, "namespaceSelector") + ") && " +
 		"(" + present(peer, "namespaceSelector") +
-		" ? selects(" + peer + ".namespaceSelector, namespaceLabels(" + celrule.Other(otherNamespaces.Key) + ", " + namespace + "))" +
+		" ? selects(" + peer + ".namespaceSelector, namespaceLabels(" + celrule.OnCluster(otherNamespaces) + ", " + namespace + "))" +
 		" : " + namespace + " == " + policyNamespace + ") && " +
 		"(" + present(peer, "podSelector") + " ? selects(" + peer + ".podSelector, podLabels(" + w + ")) : true))"
 }
@@ -117,9 +117,9 @@ var (
 	// celIngressCoverage fails a workload that no policy isolating ingress selects.
 	celIngressCoverage = celrule.When(
 		celrule.OnACluster+" && "+enforced+" && podLabels(r) != null && "+
-			"!"+celrule.Other(otherPolicies.Key)+".exists(p, "+isolates("p", ingress)+" && "+selectsPods("p", "r")+")",
+			"!"+celrule.OnCluster(otherPolicies)+".exists(p, "+isolates("p", ingress)+" && "+selectsPods("p", "r")+")",
 		"["+celrule.Failure(celrule.PodLabelsPath(), celrule.Some("podLabels(r)"),
-			"'no NetworkPolicy isolating ingress in namespace ' + "+celrule.NamespaceOf("r")+" + ' selects its pods'")+"]")
+			"'no NetworkPolicy isolating ingress in namespace ' + "+celrule.NamespaceOf("r")+" + ' selects its pods' + "+celrule.ReadNote(otherPolicies, "NetworkPolicies"))+"]")
 
 	// celSelectsPods fails a policy whose podSelector selects no workload in its namespace, or,
 	// when it selects some, each peer of its rules whose podSelector selects none there. An
@@ -128,19 +128,19 @@ var (
 	celSelectsPods = celrule.When(celrule.OnACluster,
 		"(!"+emptySelector(podSelectorOf("r"))+" && !"+selectsAnyIn(podSelectorOf("r"))+
 			" ? ["+celrule.Failure("'spec.podSelector'", celrule.Some(podSelectorOf("r")),
-			"'selects no workload in namespace ' + "+celrule.NamespaceOf("r"))+"]"+
+			"'selects no workload in namespace ' + "+celrule.NamespaceOf("r")+" + "+celrule.ReadNote(otherWorkloads, "workloads"))+"]"+
 			" : "+peerSelectsNothing(ingress)+" + "+peerSelectsNothing(egress)+")")
 
 	// celDefaultDeny fails a Namespace that holds workloads and no policy denying ingress by
 	// default: one selecting every pod, isolating ingress, with no rule admitting all traffic.
 	celDefaultDeny = celrule.When(
 		celrule.OnACluster+" && "+enforced+" && "+
-			celrule.Other(otherWorkloads.Key)+".exists(w, "+celrule.NamespaceOf("w")+" == r.metadata.name) && "+
-			"!"+celrule.Other(otherPolicies.Key)+".exists(p, "+celrule.NamespaceOf("p")+" == r.metadata.name && "+
+			celrule.OnCluster(otherWorkloads)+".exists(w, "+celrule.NamespaceOf("w")+" == r.metadata.name) && "+
+			"!"+celrule.OnCluster(otherPolicies)+".exists(p, "+celrule.NamespaceOf("p")+" == r.metadata.name && "+
 			emptySelector(podSelectorOf("p"))+" && "+isolates("p", ingress)+" && "+
 			"!"+rulesOf("p", ingress)+".exists(rule, "+admitsAll("rule", ingress)+"))",
 		"["+celrule.Failure("'metadata.name'", celrule.Some("r.metadata.name"),
-			"'namespace ' + r.metadata.name + ' holds workloads, and no NetworkPolicy denies ingress to them by default'")+"]")
+			"'namespace ' + r.metadata.name + ' holds workloads, and no NetworkPolicy denies ingress to them by default' + "+celrule.ReadNote(otherPolicies, "NetworkPolicies"))+"]")
 
 	// celAllowedAtBothEnds fails each rule of a policy that names the pods at the other end of
 	// a flow from the pods it selects, where those pods are isolated in the other direction and
@@ -150,7 +150,7 @@ var (
 
 // selectsAnyIn is whether the selector s selects some workload in r's namespace.
 func selectsAnyIn(s string) string {
-	return celrule.Other(otherWorkloads.Key) + ".exists(w, " + celrule.NamespaceOf("w") + " == " +
+	return celrule.OnCluster(otherWorkloads) + ".exists(w, " + celrule.NamespaceOf("w") + " == " +
 		celrule.NamespaceOf("r") + " && selects(" + s + ", podLabels(w)))"
 }
 
@@ -165,7 +165,7 @@ func peerSelectsNothing(d direction) string {
 		"!" + emptySelector(peer+".podSelector") + " && !" + selectsAnyIn(peer+".podSelector") + ").map(j, " +
 		celrule.Failure(celrule.Lit("spec."+d.rules+".")+" + string(i) + "+celrule.Lit("."+d.peers+".")+" + string(j) + '.podSelector'",
 			celrule.Some(peer+".podSelector"),
-			celrule.Lit(strings.ToLower(d.name)+" rule ")+" + string(i) + ' peer ' + string(j) + ' selects no workload in namespace ' + "+celrule.NamespaceOf("r")) +
+			celrule.Lit(strings.ToLower(d.name)+" rule ")+" + string(i) + ' peer ' + string(j) + ' selects no workload in namespace ' + "+celrule.NamespaceOf("r")+" + "+celrule.ReadNote(otherWorkloads, "workloads")) +
 		")).flatten()"
 }
 
@@ -179,13 +179,13 @@ func admitsAll(rule string, d direction) string {
 
 // isolatedIn is whether some policy isolating direction d selects the workload w.
 func isolatedIn(w string, d direction) string {
-	return celrule.Other(otherPolicies.Key) + ".exists(q, " + isolates("q", d) + " && " + selectsPods("q", w) + ")"
+	return celrule.OnCluster(otherPolicies) + ".exists(q, " + isolates("q", d) + " && " + selectsPods("q", w) + ")"
 }
 
 // allowsIn is whether a policy isolating direction d that selects the workload w has a rule
 // admitting the workload from: one naming no peers, or a peer naming from's pods.
 func allowsIn(w string, d direction, from string) string {
-	return celrule.Other(otherPolicies.Key) + ".exists(q, " + isolates("q", d) + " && " + selectsPods("q", w) + " && " +
+	return celrule.OnCluster(otherPolicies) + ".exists(q, " + isolates("q", d) + " && " + selectsPods("q", w) + " && " +
 		rulesOf("q", d) + ".exists(allow, size(" + peersOf("allow", d) + ") == 0 || " +
 		peersOf("allow", d) + ".exists(allowed, " + peerMatches("allowed", from, celrule.NamespaceOf("q")) + ")))"
 }
@@ -200,10 +200,10 @@ func droppedAtOtherEnd(d direction, verb string) string {
 	opposite := d.opposite()
 	sameWorkload := "(here.kind == there.kind && here.metadata.name == there.metadata.name && " +
 		celrule.NamespaceOf("here") + " == " + celrule.NamespaceOf("there") + ")"
-	dropped := celrule.Other(otherWorkloads.Key) + ".filter(there, " +
+	dropped := celrule.OnCluster(otherWorkloads) + ".filter(there, " +
 		peers + ".exists(peer, " + peerMatches("peer", "there", celrule.NamespaceOf("r")) + ") && " +
 		isolatedIn("there", opposite) + " && " +
-		celrule.Other(otherWorkloads.Key) + ".exists(here, !" + sameWorkload + " && " + selectsPods("r", "here") +
+		celrule.OnCluster(otherWorkloads) + ".exists(here, !" + sameWorkload + " && " + selectsPods("r", "here") +
 		" && !" + allowsIn("there", opposite, "here") + "))"
 	return celrule.When(isolates("r", d),
 		"lists.range(size("+rules+")).map(i, "+dropped+".map(there, "+

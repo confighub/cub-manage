@@ -69,6 +69,59 @@ func TestServiceAccountExists(t *testing.T) {
 	celruletest.Expect(t, celruletest.EvalCheckOther(t, map[string]any{}, nil, nil, check, referencingDeployment))
 }
 
+// A failure says when the check read none of what it looks for, or none from the Units of the
+// checked Unit's Space, which is what a Space whose Triggers were refreshed before its Units were
+// added reads.
+func TestServiceAccountExistsSaysWhatItRead(t *testing.T) {
+	check := celruletest.Check(t, basicPack, "service-account-exists")
+	inSpace := map[string]any{"TargetID": onCluster["TargetID"], "SpaceID": celruletest.OtherSpaceID}
+	inAnotherSpace := map[string]any{"TargetID": onCluster["TargetID"], "SpaceID": "4d6b2a1e-0000-4000-8000-0000000000b2"}
+	elsewhere := celruletest.Other{"serviceaccounts": {named("ServiceAccount", "v1", "billing", "api")}}
+	for _, tc := range []struct {
+		name            string
+		functionContext map[string]any
+		other           celruletest.Other
+		note            string
+	}{
+		{"none read", inSpace, nil, "; the check found no ServiceAccounts on the cluster, and reads the other Units on the cluster as of the last refresh"},
+		{"none from this Space", inAnotherSpace, elsewhere, "; the check found no ServiceAccounts in the Units of this Space, and reads"},
+		{"some from this Space", inSpace, elsewhere, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result := celruletest.EvalCheckOther(t, tc.functionContext, nil, tc.other, check, referencingDeployment)
+			celruletest.Expect(t, result, "spec.template.spec.serviceAccountName")
+			if len(result.Details) != 1 {
+				return
+			}
+			detail := result.Details[0]
+			if !strings.HasPrefix(detail, "no ServiceAccount api in namespace shop on the cluster") {
+				t.Errorf("detail %q does not say what is missing", detail)
+			}
+			if tc.note == "" && strings.Contains(detail, "the check found") {
+				t.Errorf("detail %q says what was read, though it read ServiceAccounts from this Space", detail)
+			}
+			if tc.note != "" && !strings.Contains(detail, tc.note) {
+				t.Errorf("detail %q does not contain %q", detail, tc.note)
+			}
+		})
+	}
+}
+
+// The Unit's own resources are on its cluster, whether or not its Space's selection holds the
+// Unit yet; only those of the type looked for count.
+func TestServiceAccountExistsInTheUnit(t *testing.T) {
+	check := celruletest.Check(t, basicPack, "service-account-exists")
+	celruletest.Expect(t, celruletest.EvalCheckBeside(t, onCluster, nil, nil,
+		[]string{named("ServiceAccount", "v1", "shop", "api")}, check, referencingDeployment))
+	result := celruletest.EvalCheckBeside(t, onCluster, nil, nil,
+		[]string{named("ConfigMap", "v1", "shop", "api"), named("ServiceAccount", "v1", "billing", "api")}, check, referencingDeployment)
+	celruletest.Expect(t, result, "spec.template.spec.serviceAccountName")
+	// The Unit holds a ServiceAccount, so the check found some in this Space.
+	if len(result.Details) == 1 && strings.Contains(result.Details[0], "the check found") {
+		t.Errorf("detail %q says the check found none, though the Unit holds a ServiceAccount", result.Details[0])
+	}
+}
+
 func TestConfigMapExists(t *testing.T) {
 	check := celruletest.Check(t, basicPack, "configmap-exists")
 	all := celruletest.Other{"configmaps": {
