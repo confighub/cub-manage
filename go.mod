@@ -3,12 +3,12 @@ module github.com/confighub/cub-manage
 go 1.26.0
 
 require (
-	github.com/confighub/sdk/cliutil v0.11.41
-	github.com/confighub/sdk/configkit/k8skit v0.11.41
-	github.com/confighub/sdk/configkit/yqkit v0.11.41
-	github.com/confighub/sdk/core v0.11.41
-	github.com/confighub/sdk/function-impl v0.11.41
-	github.com/confighub/sdk/managerkit v0.11.41
+	github.com/confighub/sdk/cliutil v0.11.43
+	github.com/confighub/sdk/configkit/k8skit v0.11.43
+	github.com/confighub/sdk/configkit/yqkit v0.11.43
+	github.com/confighub/sdk/core v0.11.43
+	github.com/confighub/sdk/function-impl v0.11.43
+	github.com/confighub/sdk/managerkit v0.11.43
 	github.com/google/uuid v1.6.0
 	github.com/spf13/cobra v1.10.2
 	google.golang.org/protobuf v1.36.8
@@ -34,14 +34,14 @@ require (
 	github.com/cockroachdb/errors v1.11.3 // indirect
 	github.com/cockroachdb/logtags v0.0.0-20230118201751-21c54148d20b // indirect
 	github.com/cockroachdb/redact v1.1.5 // indirect
-	github.com/confighub/sdk/configkit/appyamlkit v0.11.41 // indirect
-	github.com/confighub/sdk/configkit/envkit v0.11.41 // indirect
-	github.com/confighub/sdk/configkit/inikit v0.11.41 // indirect
-	github.com/confighub/sdk/configkit/jsonkit v0.11.41 // indirect
-	github.com/confighub/sdk/configkit/propkit v0.11.41 // indirect
-	github.com/confighub/sdk/configkit/textkit v0.11.41 // indirect
-	github.com/confighub/sdk/configkit/tomlkit v0.11.41 // indirect
-	github.com/confighub/sdk/cubutil v0.11.41 // indirect
+	github.com/confighub/sdk/configkit/appyamlkit v0.11.43 // indirect
+	github.com/confighub/sdk/configkit/envkit v0.11.43 // indirect
+	github.com/confighub/sdk/configkit/inikit v0.11.43 // indirect
+	github.com/confighub/sdk/configkit/jsonkit v0.11.43 // indirect
+	github.com/confighub/sdk/configkit/propkit v0.11.43 // indirect
+	github.com/confighub/sdk/configkit/textkit v0.11.43 // indirect
+	github.com/confighub/sdk/configkit/tomlkit v0.11.43 // indirect
+	github.com/confighub/sdk/cubutil v0.11.43 // indirect
 	github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc // indirect
 	github.com/dimchansky/utfbom v1.1.1 // indirect
 	github.com/elliotchance/orderedmap v1.8.0 // indirect
@@ -117,7 +117,7 @@ require (
 	go.opentelemetry.io/otel/trace v1.44.0 // indirect
 	go.starlark.net v0.0.0-20260210143700-b62fd896b91b // indirect
 	go.yaml.in/yaml/v2 v2.4.3 // indirect
-	go.yaml.in/yaml/v3 v3.0.4 // indirect
+	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	go.yaml.in/yaml/v4 v4.0.0-rc.4 // indirect
 	golang.org/x/crypto v0.57.0 // indirect
 	golang.org/x/exp v0.0.0-20240719175910-8a7402abbf56 // indirect
@@ -148,3 +148,8 @@ require (
 	sigs.k8s.io/randfill v1.0.0 // indirect
 	sigs.k8s.io/structured-merge-diff/v6 v6.3.0 // indirect
 )
+
+// go.yaml.in/yaml/v3 with two emitter fixes that v3 does not take: a folded block scalar no longer
+// gains a blank line before a more-indented line each time it is written, and the event queue no
+// longer grows to hold the whole stream. See https://github.com/confighub/go-yaml/tree/confighub-v3.
+replace go.yaml.in/yaml/v3 => github.com/confighub/go-yaml/v3 v3.0.6-confighub.2
