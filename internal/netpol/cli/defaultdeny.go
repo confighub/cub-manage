@@ -98,7 +98,7 @@ created, or brought up to date if it exists, so re-running changes nothing.`,
 			}
 			res := cub.EnsureUnits(cmd.Context(), client, creations, ch)
 			res.Outcomes = append(res.Outcomes, others...)
-			return write.ReportMutations(cmd, "default-deny", space, dryRun, output, res)
+			return write.ReportMutations(cmd, client, "default-deny", space, dryRun, output, res)
 		},
 	}
 	kit.AddOutputFlag(cmd, &output)

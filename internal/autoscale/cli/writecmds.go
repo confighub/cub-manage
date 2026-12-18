@@ -110,7 +110,7 @@ func runYQ(cmd *cobra.Command, command, target, expr string, types []string, ch 
 	if err != nil {
 		return err
 	}
-	return write.ReportMutations(cmd, command, ref.SpaceSlug, ch.DryRun(), output, res)
+	return write.ReportMutations(cmd, client, command, ref.SpaceSlug, ch.DryRun(), output, res)
 }
 
 // newSetVPACmd edits an existing VerticalPodAutoscaler Unit's update mode and the

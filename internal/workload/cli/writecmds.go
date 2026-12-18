@@ -68,7 +68,7 @@ never bypasses ValidationErrors.`,
 			if err != nil {
 				return err
 			}
-			return write.ReportMutations(cmd, "harden", ref.SpaceSlug, dryRun, output, res)
+			return write.ReportMutations(cmd, client, "harden", ref.SpaceSlug, dryRun, output, res)
 		},
 	}
 	kit.AddOutputFlag(cmd, &output)
@@ -137,7 +137,7 @@ Writes with --change-desc; --dry-run previews; never bypasses ValidationErrors.`
 			if err != nil {
 				return err
 			}
-			return write.ReportMutations(cmd, "set-resources", ref.SpaceSlug, dryRun, output, res)
+			return write.ReportMutations(cmd, client, "set-resources", ref.SpaceSlug, dryRun, output, res)
 		},
 	}
 	kit.AddOutputFlag(cmd, &output)
@@ -194,7 +194,7 @@ bypasses ValidationErrors.`,
 			if err != nil {
 				return err
 			}
-			return write.ReportMutations(cmd, "set-probes", ref.SpaceSlug, dryRun, output, res)
+			return write.ReportMutations(cmd, client, "set-probes", ref.SpaceSlug, dryRun, output, res)
 		},
 	}
 	kit.AddOutputFlag(cmd, &output)

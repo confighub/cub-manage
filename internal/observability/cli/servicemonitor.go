@@ -83,7 +83,7 @@ previews.`,
 				},
 				Data: manifest,
 			}}, ch)
-			return write.ReportMutations(cmd, "ensure-servicemonitor", ref.SpaceSlug, dryRun, output, res)
+			return write.ReportMutations(cmd, client, "ensure-servicemonitor", ref.SpaceSlug, dryRun, output, res)
 		},
 	}
 	kit.AddOutputFlag(cmd, &output)

@@ -353,7 +353,7 @@ publishes a Release.`,
 				}
 				results = append(results, res)
 			}
-			result := write.Summarize("rightsize", "", ch.DryRun(), results...)
+			result := write.SummarizeWritten(cmd.Context(), client, "rightsize", "", ch.DryRun(), results...)
 			rep.separateWithheld(result)
 			if output != managerkit.OutputTable {
 				rep.Result = &result
@@ -363,7 +363,7 @@ publishes a Release.`,
 			}
 			printRightsizeReport(cmd.OutOrStdout(), rep)
 			if len(results) > 0 {
-				write.ReportOutcome(cmd, "rightsize", "", ch.DryRun(), results...)
+				write.ReportOutcome(cmd, result)
 			}
 			return nil
 		},

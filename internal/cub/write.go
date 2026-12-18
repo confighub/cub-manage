@@ -160,6 +160,9 @@ func createWithData(ctx context.Context, c *cubapi.Client, cr Creation, ch cubap
 	if written.Conflicts != nil {
 		o.Conflicts = *written.Conflicts
 	}
+	if written.Unit != nil {
+		o.HeadRevisionNum = written.Unit.HeadRevisionNum
+	}
 	return o
 }
 
@@ -196,6 +199,9 @@ func UpdateUnitData(ctx context.Context, c *cubapi.Client, ref UnitRef, data, if
 	o.HasMutations = o.Diff != nil && len(o.Diff.Resources) > 0
 	if written.Conflicts != nil {
 		o.Conflicts = *written.Conflicts
+	}
+	if written.Unit != nil {
+		o.HeadRevisionNum = written.Unit.HeadRevisionNum
 	}
 	return &cubapi.Result{DryRun: ch.DryRun(), Outcomes: []cubapi.UnitOutcome{o}}, nil
 }
