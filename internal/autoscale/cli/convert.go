@@ -78,7 +78,7 @@ its catalog.`,
 					return err
 				}
 			}
-			return write.ReportMutations(cmd, "convert-keda", space, dryRun, output, res)
+			return write.ReportMutations(cmd, client, "convert-keda", space, dryRun, output, res)
 		},
 	}
 	kit.AddOutputFlag(cmd, &output)

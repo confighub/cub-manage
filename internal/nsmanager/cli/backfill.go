@@ -145,7 +145,7 @@ show what set-namespace would change in Units that do not exist yet.`,
 				}
 				results = append(results, res)
 			}
-			return write.ReportMutations(cmd, "backfill", spaceSlug, dryRun, output, results...)
+			return write.ReportMutations(cmd, client, "backfill", spaceSlug, dryRun, output, results...)
 		},
 	}
 	kit.AddOutputFlag(cmd, &output)

@@ -106,7 +106,7 @@ It writes with --change-desc "…"; --dry-run previews it.`,
 			if err != nil {
 				return err
 			}
-			return write.ReportMutations(cmd, "allow-from-links", "", dryRun, output, results...)
+			return write.ReportMutations(cmd, client, "allow-from-links", "", dryRun, output, results...)
 		},
 	}
 	kit.AddOutputFlag(cmd, &output)

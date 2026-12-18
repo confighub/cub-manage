@@ -139,16 +139,18 @@ Writes with --change-desc; --dry-run previews; the dry run shows each Unit's dif
 
 			report := podSecuritySetReport{
 				Level: level, Version: version, Namespaces: plans, Edits: edits,
-				Result: write.Summarize("pod-security set", "", dryRun, results...),
 			}
 			if report.Level == "" {
 				report.Level = "achievable"
 			}
-			if done, err := managerkit.Render(cmd.OutOrStdout(), output, report); done || err != nil {
-				return err
+			if output != managerkit.OutputTable {
+				report.Result = write.SummarizeWritten(cmd.Context(), client, "pod-security set", "", dryRun, results...)
+				if done, err := managerkit.Render(cmd.OutOrStdout(), output, report); done || err != nil {
+					return err
+				}
 			}
 			printPodSecuritySet(cmd, report)
-			return write.ReportMutations(cmd, "pod-security set", "", dryRun, output, results...)
+			return write.ReportMutations(cmd, client, "pod-security set", "", dryRun, output, results...)
 		},
 	}
 	kit.AddOutputFlag(cmd, &output)

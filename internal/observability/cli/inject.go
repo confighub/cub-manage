@@ -61,7 +61,7 @@ ValidationErrors.`,
 			if err != nil {
 				return err
 			}
-			return write.ReportMutations(cmd, "inject-sidecar", ref.SpaceSlug, dryRun, output, res)
+			return write.ReportMutations(cmd, client, "inject-sidecar", ref.SpaceSlug, dryRun, output, res)
 		},
 	}
 	kit.AddOutputFlag(cmd, &output)

@@ -160,14 +160,14 @@ It writes with --change-desc "…"; --dry-run previews it.`,
 			}
 			rep := newRefsReport(plans, edits, creates, rollouts, rolloutSlug, ch.DryRun())
 			if output != managerkit.OutputTable {
-				result := write.Summarize("allow-from-refs", "", ch.DryRun(), results...)
+				result := write.SummarizeWritten(ctx, client, "allow-from-refs", "", ch.DryRun(), results...)
 				rep.Result = &result
 				if done, err := managerkit.Render(cmd.OutOrStdout(), output, rep); done || err != nil {
 					return err
 				}
 			}
 			printRefsReport(cmd.OutOrStdout(), rep)
-			return write.ReportMutations(cmd, "allow-from-refs", "", ch.DryRun(), managerkit.OutputTable, results...)
+			return write.ReportMutations(cmd, client, "allow-from-refs", "", ch.DryRun(), managerkit.OutputTable, results...)
 		},
 	}
 	kit.AddOutputFlag(cmd, &output)

@@ -103,7 +103,7 @@ func (t *ensureTarget) ensure(cmd *cobra.Command, command, suffix string, manife
 		},
 		Data: string(data),
 	}}, ch)
-	return write.ReportMutations(cmd, command, t.ref.SpaceSlug, ch.DryRun(), output, res)
+	return write.ReportMutations(cmd, client, command, t.ref.SpaceSlug, ch.DryRun(), output, res)
 }
 
 // noteReplicas warns that a workload which sets replicas has them reset to that

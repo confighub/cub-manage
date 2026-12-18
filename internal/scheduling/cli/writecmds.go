@@ -154,7 +154,7 @@ func runYQ(cmd *cobra.Command, command, target, expr string, ch cubapi.Change, o
 	if err != nil {
 		return err
 	}
-	return write.ReportMutations(cmd, command, ref.SpaceSlug, ch.DryRun(), output, res)
+	return write.ReportMutations(cmd, client, command, ref.SpaceSlug, ch.DryRun(), output, res)
 }
 
 // --- parsing + yq literal helpers ---

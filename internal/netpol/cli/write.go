@@ -109,7 +109,7 @@ func policyCreation(dest createDest, slug, manifest string) cub.Creation {
 // ensurePolicy makes one generated policy Unit and reports it.
 func ensurePolicy(cmd *cobra.Command, client *cubapi.Client, command string, dest createDest, slug, manifest string, ch cubapi.Change, output string) error {
 	res := cub.EnsureUnits(cmd.Context(), client, []cub.Creation{policyCreation(dest, slug, manifest)}, ch)
-	return write.ReportMutations(cmd, command, dest.spaceSlug, ch.DryRun(), output, res)
+	return write.ReportMutations(cmd, client, command, dest.spaceSlug, ch.DryRun(), output, res)
 }
 
 // destFromUnitMeta builds a createDest from an existing Unit's metadata — used

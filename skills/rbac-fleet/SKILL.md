@@ -65,7 +65,7 @@ Confirm the selector hits the intended Units first with **rbac-audit** (`cub man
      --param roleKind=ClusterRole --param role=developer --param rule=0 --param verb=deletecollection \
      --change-desc "dev developers: allow deletecollection (OPS-12)"
    ```
-4. **Read the validation** of each Unit written: `cub unit get --space <space> <unit> -o 'jq=.Unit.ValidationWarnings'`, and `ValidationErrors`. A rule in Warn mode does not block a Release, so a finding the write added (a label value the correctness rules refuse, say) goes out, and can fail the sync, unless it is read here. Fix it before rolling out.
+4. **Read the end of the write's report.** After a write it lists, per Unit, what the change withheld (`Withheld ... change(s)`: paths whose guards it was not cleared for) and the Unit's validation once its Triggers finish (`Validation of ... after the change`), each finding marked `(new)` or `(was there before)`; with `-o json`, `withheld` and `validation` on each outcome. A rule in Warn mode does not block a Release, so a new finding (a label value the correctness rules refuse, say) goes out, and can fail the sync, unless it is read here: fix it before rolling out. A withheld path is part of the fix that did not land: tell the user the path and the guard, and leave applying it (`cub unit conflicts --apply --clearance ...`) or dismissing it to them, since the guard was set for a reason.
 5. **Stop.** The changes created new revisions; they are NOT released (the report ends by saying so). Hand off rollout to **release-publish** (`cub release publish`), which respects ValidationErrors.
 
 ## Flags

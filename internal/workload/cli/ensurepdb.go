@@ -91,7 +91,7 @@ would cover the whole namespace). Writes with --change-desc; --dry-run previews.
 				},
 				Data: manifest,
 			}}, ch)
-			return write.ReportMutations(cmd, "ensure-pdb", ref.SpaceSlug, dryRun, output, res)
+			return write.ReportMutations(cmd, client, "ensure-pdb", ref.SpaceSlug, dryRun, output, res)
 		},
 	}
 	kit.AddOutputFlag(cmd, &output)
