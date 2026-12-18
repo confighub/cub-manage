@@ -2,7 +2,7 @@
 name: scheduling-place
 description: 'Set where a workload may run: nodeSelector, tolerations, node affinity, one workload or many with a placement profile. Not for spreading replicas (scheduling-spread) or checks (scheduling-audit/findings).'
 phase: act
-allowed-tools: Bash(cub manage scheduling --help) Bash(cub manage scheduling * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage scheduling placement *) Bash(cub manage scheduling findings *) Bash(cub manage scheduling set-node-selector *) Bash(cub manage scheduling set-tolerations *) Bash(cub manage scheduling set-node-affinity *) Bash(cub manage profile) Bash(cub manage profile *) Bash(cub manage scheduling fleet-edit *)
+allowed-tools: Bash(cub manage scheduling --help) Bash(cub manage scheduling * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage scheduling placement *) Bash(cub manage scheduling findings *) Bash(cub manage scheduling set-node-selector *) Bash(cub manage scheduling set-tolerations *) Bash(cub manage scheduling set-node-affinity *) Bash(cub manage profile) Bash(cub manage profile *) Bash(cub manage scheduling fleet-edit *) Bash(cub unit get *)
 ---
 
 # scheduling-place
@@ -52,7 +52,8 @@ A toleration only *permits* scheduling onto a tainted node — pair it with a no
    ```
 3. **Write** by running it again with `--change-desc` in place of `--dry-run` (summary + verbatim user prompt).
 4. **Verify**: `cub manage scheduling placement --cluster <c> --namespace <ns>` shows the workload constrained; `findings` clears.
-5. **Roll out** is a separate step — hand off to `release-publish`.
+5. **Read the validation** of each Unit written: `cub unit get --space <space> <unit> -o 'jq=.Unit.ValidationWarnings'`, and `ValidationErrors`. A rule in Warn mode does not block a Release, so a finding the write added (a label value the correctness rules refuse, say) goes out, and can fail the sync, unless it is read here. Fix it before rolling out.
+6. **Roll out** is a separate step — hand off to `release-publish`.
 
 ## Safety
 

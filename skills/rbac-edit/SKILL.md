@@ -59,7 +59,8 @@ The commands below are complete as written; read a command's `--help` only for s
    cub manage profile apply rbac-add-verb <space>/<unit> --param roleKind=ClusterRole --param role=viewer --param rule=0 --param verb=get \
      --change-desc "grant viewer get on pods (ticket OPS-12)"
    ```
-5. **Stop.** The edit created a new revision; it is NOT released (the report ends by saying so). If the user wants it live, hand off to **release-publish** (`cub release publish`), which respects ValidationErrors.
+5. **Read the validation** of each Unit written: `cub unit get --space <space> <unit> -o 'jq=.Unit.ValidationWarnings'`, and `ValidationErrors`. A rule in Warn mode does not block a Release, so a finding the write added (a label value the correctness rules refuse, say) goes out, and can fail the sync, unless it is read here. Fix it before rolling out.
+6. **Stop.** The edit created a new revision; it is NOT released (the report ends by saying so). If the user wants it live, hand off to **release-publish** (`cub release publish`), which respects ValidationErrors.
 
 ## Narrowing a cluster-wide grant to one namespace
 

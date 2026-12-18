@@ -2,7 +2,7 @@
 name: netpol-fleet
 description: 'Fix NetworkPolicy gaps across the fleet at once: a default-deny for every uncovered namespace, or a netpol profile on every policy in scope. Not for one namespace or policy (netpol-fix).'
 phase: act
-allowed-tools: Bash(cub manage netpol --help) Bash(cub manage netpol * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage netpol coverage *) Bash(cub manage netpol findings *) Bash(cub manage netpol default-deny *) Bash(cub manage profile list *) Bash(cub manage profile install *) Bash(cub manage netpol fleet-edit *)
+allowed-tools: Bash(cub manage netpol --help) Bash(cub manage netpol * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage netpol coverage *) Bash(cub manage netpol findings *) Bash(cub manage netpol default-deny *) Bash(cub manage profile list *) Bash(cub manage profile install *) Bash(cub manage netpol fleet-edit *) Bash(cub unit get *)
 ---
 
 # netpol-fleet
@@ -56,7 +56,8 @@ cub manage netpol fleet-edit --profile netpol-except-metadata --environment prod
 1. **Preview** with `--dry-run` — the report lists each Unit it would create or change, with its diff.
 2. **Confirm** the scope (count, clusters, namespaces) with the user — fleet ops have wide blast radius.
 3. **Commit** with a `--change-desc` that reads sensibly per Unit (the same description is recorded on every affected Unit).
-4. **Stop.** Units are created or edited, NOT released. Roll out via **release-publish**.
+4. **Read the validation** of each Unit written: `cub unit get --space <space> <unit> -o 'jq=.Unit.ValidationWarnings'`, and `ValidationErrors`. A rule in Warn mode does not block a Release, so a finding the write added (a label value the correctness rules refuse, say) goes out, and can fail the sync, unless it is read here. Fix it before rolling out.
+5. **Stop.** Units are created or edited, NOT released. Roll out via **release-publish**.
 
 ## Stop conditions
 

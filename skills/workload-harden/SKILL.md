@@ -2,7 +2,7 @@
 name: workload-harden
 description: 'Fix one workload: security-context defaults, requests and limits, probes, or a PodDisruptionBudget. Not for many workloads at once (workload-fleet), requests from VPA recommendations (autoscale-rightsize), or spread (scheduling-spread).'
 phase: act
-allowed-tools: Bash(cub manage workload --help) Bash(cub manage workload * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage workload readiness *) Bash(cub manage workload availability *) Bash(cub manage workload findings *) Bash(cub manage workload harden *) Bash(cub manage workload set-resources *) Bash(cub manage workload set-probes *) Bash(cub manage workload ensure-pdb *)
+allowed-tools: Bash(cub manage workload --help) Bash(cub manage workload * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage workload readiness *) Bash(cub manage workload availability *) Bash(cub manage workload findings *) Bash(cub manage workload harden *) Bash(cub manage workload set-resources *) Bash(cub manage workload set-probes *) Bash(cub manage workload ensure-pdb *) Bash(cub unit get *)
 ---
 
 # workload-harden
@@ -57,7 +57,8 @@ Per-object validators return pass/fail and a human then `kubectl edit`s the clus
    ```
    Re-runs are idempotent.
 4. **Verify**: `cub manage workload readiness --cluster <c> --namespace <ns>` / `availability` shows the dimension now passes.
-5. **Roll out** is a separate step — hand off to `release-publish` (Units are created/edited, not released).
+5. **Read the validation** of each Unit written: `cub unit get --space <space> <unit> -o 'jq=.Unit.ValidationWarnings'`, and `ValidationErrors`. A rule in Warn mode does not block a Release, so a finding the write added (a label value the correctness rules refuse, say) goes out, and can fail the sync, unless it is read here. Fix it before rolling out.
+6. **Roll out** is a separate step — hand off to `release-publish` (Units are created/edited, not released).
 
 ## Safety
 

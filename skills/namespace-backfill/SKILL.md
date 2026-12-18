@@ -2,7 +2,7 @@
 name: namespace-backfill
 description: 'Fix namespace gaps: set a namespace''s Pod Security level from what its workloads meet, or copy a base Space''s namespace Units, such as its Namespace, into a Space. Not for checks (namespace-audit/findings).'
 phase: act
-allowed-tools: Bash(cub manage namespace --help) Bash(cub manage namespace * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage namespace findings *) Bash(cub manage namespace pod-security *) Bash(cub manage namespace backfill *)
+allowed-tools: Bash(cub manage namespace --help) Bash(cub manage namespace * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage namespace findings *) Bash(cub manage namespace pod-security *) Bash(cub manage namespace backfill *) Bash(cub unit get *)
 ---
 
 # namespace-backfill
@@ -53,7 +53,8 @@ A runtime tenancy controller injects policy objects into live namespaces; correc
    ```
    Re-runs are idempotent (`pod-security set` no-ops; `backfill` clones with allow-exists).
 4. **Verify**: `cub manage namespace pod-security --cluster <c> --namespace <ns>` shows the level enforced; `cub manage namespace findings --cluster <c>` shows the gaps cleared.
-5. **Roll out** is a separate step — hand off to `release-publish` (the Units are created/edited, not released).
+5. **Read the validation** of each Unit written: `cub unit get --space <space> <unit> -o 'jq=.Unit.ValidationWarnings'`, and `ValidationErrors`. A rule in Warn mode does not block a Release, so a finding the write added (a label value the correctness rules refuse, say) goes out, and can fail the sync, unless it is read here. Fix it before rolling out.
+6. **Roll out** is a separate step — hand off to `release-publish` (the Units are created/edited, not released).
 
 ## Stop conditions
 

@@ -2,7 +2,7 @@
 name: workload-fleet
 description: 'Fix many workloads at once with a workload profile (resource tiers, hardening, probes), and manage the profile library. Not for one workload (workload-harden) or spread profiles (scheduling-spread).'
 phase: act
-allowed-tools: Bash(cub manage workload --help) Bash(cub manage workload * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage workload readiness *) Bash(cub manage workload findings *) Bash(cub manage profile) Bash(cub manage profile *) Bash(cub manage workload fleet-edit *)
+allowed-tools: Bash(cub manage workload --help) Bash(cub manage workload * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage workload readiness *) Bash(cub manage workload findings *) Bash(cub manage profile) Bash(cub manage profile *) Bash(cub manage workload fleet-edit *) Bash(cub unit get *)
 ---
 
 # workload-fleet
@@ -55,7 +55,8 @@ All **edit/create Units but do not publish them**.
      --change-desc "Harden prod workloads. User prompt: ..."
    ```
 3. **Verify**: `cub manage workload readiness --environment prod --issues-only` shows the dimension cleared.
-4. **Roll out** is a separate step — hand off to `release-publish`.
+4. **Read the validation** of each Unit written: `cub unit get --space <space> <unit> -o 'jq=.Unit.ValidationWarnings'`, and `ValidationErrors`. A rule in Warn mode does not block a Release, so a finding the write added (a label value the correctness rules refuse, say) goes out, and can fail the sync, unless it is read here. Fix it before rolling out.
+5. **Roll out** is a separate step — hand off to `release-publish`.
 
 ## Stop conditions
 

@@ -2,7 +2,7 @@
 name: scheduling-spread
 description: 'Spread a workload''s replicas across zones or nodes with topology spread constraints or pod anti-affinity, one workload or many. Not for placement (scheduling-place) or PodDisruptionBudgets (workload-harden).'
 phase: act
-allowed-tools: Bash(cub manage scheduling --help) Bash(cub manage scheduling * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage scheduling spread) Bash(cub manage scheduling spread *) Bash(cub manage scheduling findings *) Bash(cub manage scheduling set-topology-spread *) Bash(cub manage scheduling set-pod-anti-affinity *) Bash(cub manage profile) Bash(cub manage profile *) Bash(cub manage scheduling fleet-edit *)
+allowed-tools: Bash(cub manage scheduling --help) Bash(cub manage scheduling * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage scheduling spread) Bash(cub manage scheduling spread *) Bash(cub manage scheduling findings *) Bash(cub manage scheduling set-topology-spread *) Bash(cub manage scheduling set-pod-anti-affinity *) Bash(cub manage profile) Bash(cub manage profile *) Bash(cub manage scheduling fleet-edit *) Bash(cub unit get *)
 ---
 
 # scheduling-spread
@@ -59,7 +59,8 @@ A Deployment, ReplicaSet or StatefulSet with no spread constraints of its own ge
    Each reports whether the Unit *would* change and the diff. Read the diff before committing, and show it to the user — it is what they are agreeing to.
 3. **Write** by running it again with `--change-desc` in place of `--dry-run` (summary + verbatim user prompt).
 4. **Verify**: `cub manage scheduling spread --cluster <c> --namespace <ns>` shows the workload's source as `explicit`, with the constraint you set; `findings` clears.
-5. **Roll out** is a separate step — hand off to `release-publish`.
+5. **Read the validation** of each Unit written: `cub unit get --space <space> <unit> -o 'jq=.Unit.ValidationWarnings'`, and `ValidationErrors`. A rule in Warn mode does not block a Release, so a finding the write added (a label value the correctness rules refuse, say) goes out, and can fail the sync, unless it is read here. Fix it before rolling out.
+6. **Roll out** is a separate step — hand off to `release-publish`.
 
 ## Safety
 

@@ -2,7 +2,7 @@
 name: observability-instrument
 description: 'Add a ServiceMonitor for a Service, or inject a telemetry sidecar such as an OpenTelemetry collector, into one workload or many. Not for checks (observability-audit/findings).'
 phase: act
-allowed-tools: Bash(cub manage observability --help) Bash(cub manage observability * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage observability coverage *) Bash(cub manage observability sidecars *) Bash(cub manage observability findings *) Bash(cub manage observability ensure-servicemonitor *) Bash(cub manage observability inject-sidecar *) Bash(cub manage profile) Bash(cub manage profile *) Bash(cub manage observability fleet-edit *)
+allowed-tools: Bash(cub manage observability --help) Bash(cub manage observability * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage observability coverage *) Bash(cub manage observability sidecars *) Bash(cub manage observability findings *) Bash(cub manage observability ensure-servicemonitor *) Bash(cub manage observability inject-sidecar *) Bash(cub manage profile) Bash(cub manage profile *) Bash(cub manage observability fleet-edit *) Bash(cub unit get *)
 ---
 
 # observability-instrument
@@ -48,7 +48,8 @@ ServiceMonitor coverage is a cross-Unit property, and a sidecar must be find-or-
    ```
 3. **Write** by running it again with `--change-desc` in place of `--dry-run` (summary + verbatim user prompt).
 4. **Verify**: `cub manage observability coverage --namespace <ns>` / `sidecars --namespace <ns>`.
-5. **Roll out** is a separate step — hand off to `release-publish`.
+5. **Read the validation** of each Unit written: `cub unit get --space <space> <unit> -o 'jq=.Unit.ValidationWarnings'`, and `ValidationErrors`. A rule in Warn mode does not block a Release, so a finding the write added (a label value the correctness rules refuse, say) goes out, and can fail the sync, unless it is read here. Fix it before rolling out.
+6. **Roll out** is a separate step — hand off to `release-publish`.
 
 ## Stop conditions
 
