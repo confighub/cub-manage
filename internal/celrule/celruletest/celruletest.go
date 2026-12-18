@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 // Package celruletest evaluates a rule's expression on a resource the way vet-cel
-// does, for the packs' tests: vet-cel's own CEL environment and variables, the
+// does, for the packs' tests: vet-cel's own CEL environment and variables on a
+// Kubernetes/YAML Unit, with the Kubernetes CEL libraries such as regex(), the
 // resource read from YAML as a map, and the result read the way vet-cel reads it.
 package celruletest
 
@@ -13,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/confighub/sdk/function-impl/generic"
+	"github.com/confighub/sdk/function-impl/kubernetes"
 	"github.com/confighub/sdk/managerkit/guardrails"
 	"google.golang.org/protobuf/types/known/structpb"
 	"sigs.k8s.io/yaml"
@@ -71,7 +73,8 @@ const OtherUnitID = "4d6b2a1e-0000-4000-8000-0000000000c1"
 // Unit that holds the resources in beside too, as vet-cel passes them all as resources.
 func evalOther(t *testing.T, functionContext, params map[string]any, other Other, beside []string, expression, resourceYAML string) Result {
 	t.Helper()
-	env, err := generic.NewCELEnv(append(append(generic.CELVarOpts(), generic.CELOtherDataVarOpts()...), generic.CELResourcesVarOpts()...))
+	env, err := generic.NewCELEnv(append(append(generic.CELVarOpts(), generic.CELOtherDataVarOpts()...), generic.CELResourcesVarOpts()...),
+		kubernetes.K8sCELEnvOpts()...)
 	if err != nil {
 		t.Fatalf("CEL environment: %v", err)
 	}

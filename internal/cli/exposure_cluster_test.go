@@ -80,3 +80,86 @@ func TestUniqueIngressRouteHost(t *testing.T) {
 	celruletest.Expect(t, conflicts(ingress))
 	celruletest.Expect(t, celruletest.EvalCheckOther(t, map[string]any{}, nil, nil, check, shop))
 }
+
+// An IngressRoute on the HTTPS entry point passes when, for each host it names, an IngressRoute
+// on the HTTP entry point names the host and uses a Middleware redirecting to https, in another
+// Unit on the cluster or in its own.
+func TestTraefikHTTPSRedirect(t *testing.T) {
+	check := celruletest.Check(t, exposurePack, "traefik-https-redirect")
+	route := func(namespace, name, entryPoints, match, middlewares string) string {
+		doc := "apiVersion: traefik.io/v1alpha1\nkind: IngressRoute\nmetadata:\n  name: " + name + "\n  namespace: " + namespace + "\nspec:\n"
+		if entryPoints != "" {
+			doc += "  entryPoints: " + entryPoints + "\n"
+		}
+		doc += "  routes:\n    - kind: Rule\n      match: '" + match + "'\n      services: [{name: web, port: 80}]\n"
+		if middlewares != "" {
+			doc += "      middlewares: " + middlewares + "\n"
+		}
+		return doc
+	}
+	middleware := func(namespace, name, scheme string) string {
+		return "apiVersion: traefik.io/v1alpha1\nkind: Middleware\nmetadata:\n  name: " + name + "\n  namespace: " + namespace +
+			"\nspec:\n  redirectScheme:\n    scheme: " + scheme + "\n    permanent: true\n"
+	}
+	toHTTPS := middleware("traefik", "redirect-https", "https")
+	shop := route("shop", "shop", "[websecure]", "Host(`shop.example.com`)", "")
+	redirect := route("shop", "shop-http", "[web]", "Host(`shop.example.com`)", "[{name: redirect-https, namespace: traefik}]")
+	eval := func(resource string, routes, middlewares []string) celruletest.Result {
+		return celruletest.EvalCheckOther(t, onCluster, nil, celruletest.Other{"ingressroutes": routes, "middlewares": middlewares}, check, resource)
+	}
+
+	celruletest.Expect(t, eval(shop, []string{shop, redirect}, []string{toHTTPS}))
+	// The redirect and its Middleware may be in the route's own Unit.
+	celruletest.Expect(t, celruletest.EvalCheckBeside(t, onCluster, nil, nil, []string{redirect, toHTTPS}, check, shop))
+
+	result := eval(shop, []string{shop}, []string{toHTTPS})
+	celruletest.Expect(t, result, "spec.routes.0.match")
+	if len(result.Details) != 1 || !strings.Contains(result.Details[0], "serves shop.example.com on the websecure entry point") {
+		t.Errorf("details = %q, want one naming shop.example.com", result.Details)
+	}
+	// A Middleware that is not an https redirect, one in another namespace than the route names,
+	// and a redirect on another entry point or for another host, do not redirect the host.
+	celruletest.Expect(t, eval(shop, []string{shop, redirect}, []string{middleware("traefik", "redirect-https", "http")}), "spec.routes.0.match")
+	celruletest.Expect(t, eval(shop, []string{shop, route("shop", "shop-http", "[web]", "Host(`shop.example.com`)", "[{name: redirect-https}]")},
+		[]string{toHTTPS}), "spec.routes.0.match")
+	celruletest.Expect(t, eval(shop, []string{shop, route("shop", "shop-http", "[metrics]", "Host(`shop.example.com`)", "[{name: redirect-https, namespace: traefik}]")},
+		[]string{toHTTPS}), "spec.routes.0.match")
+	celruletest.Expect(t, eval(shop, []string{shop, route("shop", "shop-http", "[web]", "Host(`pay.example.com`)", "[{name: redirect-https, namespace: traefik}]")},
+		[]string{toHTTPS}), "spec.routes.0.match")
+	// A Middleware named without a namespace is in the namespace of the IngressRoute naming it, and
+	// an IngressRoute naming no entry points is on the HTTP one too.
+	celruletest.Expect(t, eval(shop, []string{shop, route("traefik", "shop-http", "", "Host(`shop.example.com`)", "[{name: redirect-https}]")},
+		[]string{toHTTPS}))
+
+	// Each host is redirected on its own: only the one that is not is named. Traefik v2's several
+	// arguments and quotes, and rules combining matchers, name hosts too; HostRegexp does not.
+	both := route("shop", "shop", "[websecure]", `Host("shop.example.com", "pay.example.com") && PathPrefix("/")`, "")
+	result = eval(both, []string{both, redirect}, []string{toHTTPS})
+	celruletest.Expect(t, result, "spec.routes.0.match")
+	if len(result.Details) != 1 || !strings.Contains(result.Details[0], "serves pay.example.com on") {
+		t.Errorf("details = %q, want one naming pay.example.com alone", result.Details)
+	}
+	either := route("shop", "shop", "[websecure]", "Host(`shop.example.com`) || Host(`pay.example.com`)", "")
+	celruletest.Expect(t, eval(either, []string{either, redirect, route("shop", "pay-http", "[web]", "Host(`pay.example.com`) && PathPrefix(`/`)",
+		"[{name: redirect-https, namespace: traefik}]")}, []string{toHTTPS}))
+	regexp := route("shop", "shop", "[websecure]", "HostRegexp(`^.+\\.example\\.com$`)", "")
+	celruletest.Expect(t, eval(regexp, []string{regexp}, nil))
+
+	// A route on the HTTP entry point alone, or naming no entry points, is not checked.
+	plain := route("shop", "shop", "[web]", "Host(`shop.example.com`)", "")
+	celruletest.Expect(t, eval(plain, []string{plain}, nil))
+	everywhere := route("shop", "shop", "", "Host(`shop.example.com`)", "")
+	celruletest.Expect(t, eval(everywhere, []string{everywhere}, nil))
+
+	// The entry points are parameters, for a Traefik that names its own.
+	custom := map[string]string{"https-entry-point": "https", "http-entry-point": "http"}
+	customShop := route("shop", "shop", "[https]", "Host(`shop.example.com`)", "")
+	customRedirect := route("shop", "shop-http", "[http]", "Host(`shop.example.com`)", "[{name: redirect-https, namespace: traefik}]")
+	celruletest.Expect(t, celruletest.EvalCheckOther(t, onCluster, custom, celruletest.Other{"ingressroutes": {customShop}, "middlewares": {toHTTPS}},
+		check, customShop), "spec.routes.0.match")
+	celruletest.Expect(t, celruletest.EvalCheckOther(t, onCluster, custom, celruletest.Other{"ingressroutes": {customShop, customRedirect}, "middlewares": {toHTTPS}},
+		check, customShop))
+
+	// A Unit with no Target is on no known cluster.
+	celruletest.Expect(t, celruletest.EvalCheckOther(t, map[string]any{}, nil, nil, check, shop))
+}
