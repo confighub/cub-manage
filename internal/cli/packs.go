@@ -146,6 +146,7 @@ var exposurePack = guardrails.Pack{
 				celrule.Lit("spec.ingressClassName"), "r.?spec.?ingressClassName", "'the Ingress does not use one of the allowed classes, ' + "+param("ingress-class", "allowed")),
 			ingressTypes, "KY:restrict-ingress-classes"),
 			guardrails.Param{Name: "allowed", Description: "the allowed IngressClasses, comma-separated", Required: true})),
+		traefikHTTPSRedirect,
 	},
 }
 
