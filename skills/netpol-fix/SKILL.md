@@ -54,7 +54,7 @@ A per-resource validator can only *report* a gap; fixing it means editing the cl
    cub manage netpol default-deny payments --cluster prod-cluster \
      --change-desc "Default-deny ingress for payments (no prior policy). User prompt: ..."
    ```
-5. **Read the validation** of each Unit written: `cub unit get --space <space> <unit> -o 'jq=.Unit.ValidationWarnings'`, and `ValidationErrors`. A rule in Warn mode does not block a Release, so a finding the write added (a label value the correctness rules refuse, say) goes out, and can fail the sync, unless it is read here. Fix it before rolling out.
+5. **Read the validation and the conflicts** of each Unit written: `cub unit get --space <space> <unit> -o 'jq=.Unit.ValidationWarnings'`, and `ValidationErrors`. A rule in Warn mode does not block a Release, so a finding the write added (a label value the correctness rules refuse, say) goes out, and can fail the sync, unless it is read here. Fix it before rolling out. Then `-o 'jq=.Unit.Conflicts'`, against the conflicts the Unit had before the write (read them with the preview): a guard on a path the write sets (one recording why a container runs as root, say) withholds that part of the change and records it as a conflict, and the command still succeeds. A new conflict means the fix did not land at that path. Tell the user the path and the guard it names, and leave it: applying it (`cub unit conflicts --apply --clearance ...`) or dismissing it is their call, since the guard was set for a reason.
 6. **Stop.** The write created/edited a Unit; it is NOT released (the report ends by saying so). To roll it out, hand off to **release-publish** (`cub release publish`), which respects ValidationErrors.
 
 ## Notes & idioms

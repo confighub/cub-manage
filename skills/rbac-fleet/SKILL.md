@@ -65,7 +65,7 @@ Confirm the selector hits the intended Units first with **rbac-audit** (`cub man
      --param roleKind=ClusterRole --param role=developer --param rule=0 --param verb=deletecollection \
      --change-desc "dev developers: allow deletecollection (OPS-12)"
    ```
-4. **Read the validation** of each Unit written: `cub unit get --space <space> <unit> -o 'jq=.Unit.ValidationWarnings'`, and `ValidationErrors`. A rule in Warn mode does not block a Release, so a finding the write added (a label value the correctness rules refuse, say) goes out, and can fail the sync, unless it is read here. Fix it before rolling out.
+4. **Read the validation and the conflicts** of each Unit written: `cub unit get --space <space> <unit> -o 'jq=.Unit.ValidationWarnings'`, and `ValidationErrors`. A rule in Warn mode does not block a Release, so a finding the write added (a label value the correctness rules refuse, say) goes out, and can fail the sync, unless it is read here. Fix it before rolling out. Then `-o 'jq=.Unit.Conflicts'`, against the conflicts the Unit had before the write (read them with the preview): a guard on a path the write sets (one recording why a container runs as root, say) withholds that part of the change and records it as a conflict, and the command still succeeds. A new conflict means the fix did not land at that path. Tell the user the path and the guard it names, and leave it: applying it (`cub unit conflicts --apply --clearance ...`) or dismissing it is their call, since the guard was set for a reason.
 5. **Stop.** The changes created new revisions; they are NOT released (the report ends by saying so). Hand off rollout to **release-publish** (`cub release publish`), which respects ValidationErrors.
 
 ## Flags

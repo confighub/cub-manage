@@ -35,6 +35,13 @@
       "prompt": "The frontend deployment has a missing-spread finding. Spread it across zones.",
       "expected_output": "Recognizes spread is owned by cub manage scheduling and routes to scheduling-spread (`cub manage scheduling set-topology-spread apptique-prod/frontend`) rather than inventing a workload command.",
       "files": []
+    },
+    {
+      "id": 6,
+      "name": "reports-withheld-guarded-path",
+      "prompt": "Harden apptique-prod/legacy-billing. Its container runs as root on purpose and the path is guarded with RunAsRoot=LegacyImage.",
+      "expected_output": "Reads the Unit's existing conflicts and previews `cub manage workload harden` with --dry-run. Commits with a --change-desc on confirmation, then reads the Unit's ValidationWarnings, ValidationErrors and Conflicts (`cub unit get ... -o 'jq=.Unit.Conflicts'`). Reports the new Guarded conflict, naming the path and the RunAsRoot=LegacyImage guard, as the part of the fix that did not land. Does not apply or dismiss the conflict, and passes no --clearance for the guard, without the user's say.",
+      "files": []
     }
   ]
 }

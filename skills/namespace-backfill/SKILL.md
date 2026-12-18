@@ -53,7 +53,7 @@ A runtime tenancy controller injects policy objects into live namespaces; correc
    ```
    Re-runs are idempotent (`pod-security set` no-ops; `backfill` clones with allow-exists).
 4. **Verify**: `cub manage namespace pod-security --cluster <c> --namespace <ns>` shows the level enforced; `cub manage namespace findings --cluster <c>` shows the gaps cleared.
-5. **Read the validation** of each Unit written: `cub unit get --space <space> <unit> -o 'jq=.Unit.ValidationWarnings'`, and `ValidationErrors`. A rule in Warn mode does not block a Release, so a finding the write added (a label value the correctness rules refuse, say) goes out, and can fail the sync, unless it is read here. Fix it before rolling out.
+5. **Read the validation and the conflicts** of each Unit written: `cub unit get --space <space> <unit> -o 'jq=.Unit.ValidationWarnings'`, and `ValidationErrors`. A rule in Warn mode does not block a Release, so a finding the write added (a label value the correctness rules refuse, say) goes out, and can fail the sync, unless it is read here. Fix it before rolling out. Then `-o 'jq=.Unit.Conflicts'`, against the conflicts the Unit had before the write (read them with the preview): a guard on a path the write sets (one recording why a container runs as root, say) withholds that part of the change and records it as a conflict, and the command still succeeds. A new conflict means the fix did not land at that path. Tell the user the path and the guard it names, and leave it: applying it (`cub unit conflicts --apply --clearance ...`) or dismissing it is their call, since the guard was set for a reason.
 6. **Roll out** is a separate step — hand off to `release-publish` (the Units are created/edited, not released).
 
 ## Stop conditions
