@@ -2,7 +2,7 @@
 name: rbac-fleet
 description: 'Apply one RBAC change, as an rbac profile, to many Units at once. Not for one Unit (rbac-edit) or queries (rbac-audit/whocan).'
 phase: act
-allowed-tools: Bash(cub manage rbac --help) Bash(cub manage rbac * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage rbac snapshot *) Bash(cub manage rbac list *) Bash(cub manage profile list *) Bash(cub manage profile install *) Bash(cub manage rbac fleet-edit *)
+allowed-tools: Bash(cub manage rbac --help) Bash(cub manage rbac * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage rbac snapshot *) Bash(cub manage rbac list *) Bash(cub manage profile list *) Bash(cub manage profile install *) Bash(cub manage rbac fleet-edit *) Bash(cub unit get *)
 ---
 
 # rbac-fleet
@@ -65,7 +65,8 @@ Confirm the selector hits the intended Units first with **rbac-audit** (`cub man
      --param roleKind=ClusterRole --param role=developer --param rule=0 --param verb=deletecollection \
      --change-desc "dev developers: allow deletecollection (OPS-12)"
    ```
-4. **Stop.** The changes created new revisions; they are NOT released (the report ends by saying so). Hand off rollout to **release-publish** (`cub release publish`), which respects ValidationErrors.
+4. **Read the validation** of each Unit written: `cub unit get --space <space> <unit> -o 'jq=.Unit.ValidationWarnings'`, and `ValidationErrors`. A rule in Warn mode does not block a Release, so a finding the write added (a label value the correctness rules refuse, say) goes out, and can fail the sync, unless it is read here. Fix it before rolling out.
+5. **Stop.** The changes created new revisions; they are NOT released (the report ends by saying so). Hand off rollout to **release-publish** (`cub release publish`), which respects ValidationErrors.
 
 ## Flags
 

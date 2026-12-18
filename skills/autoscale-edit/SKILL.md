@@ -2,7 +2,7 @@
 name: autoscale-edit
 description: 'Add or change a workload''s VPA, HPA or KEDA ScaledObject, convert an HPA to KEDA, or apply an autoscaling profile, one Unit or many. Not for setting requests from VPA recommendations (autoscale-rightsize) or checks (autoscale-audit/findings).'
 phase: act
-allowed-tools: Bash(cub manage autoscale --help) Bash(cub manage autoscale * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage autoscale list *) Bash(cub manage autoscale findings *) Bash(cub manage autoscale ensure-vpa *) Bash(cub manage autoscale ensure-hpa *) Bash(cub manage autoscale ensure-scaledobject *) Bash(cub manage autoscale set-hpa *) Bash(cub manage autoscale set-vpa *) Bash(cub manage autoscale convert-keda *) Bash(cub manage profile) Bash(cub manage profile *) Bash(cub manage autoscale fleet-edit *)
+allowed-tools: Bash(cub manage autoscale --help) Bash(cub manage autoscale * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage autoscale list *) Bash(cub manage autoscale findings *) Bash(cub manage autoscale ensure-vpa *) Bash(cub manage autoscale ensure-hpa *) Bash(cub manage autoscale ensure-scaledobject *) Bash(cub manage autoscale set-hpa *) Bash(cub manage autoscale set-vpa *) Bash(cub manage autoscale convert-keda *) Bash(cub manage profile) Bash(cub manage profile *) Bash(cub manage autoscale fleet-edit *) Bash(cub unit get *)
 ---
 
 # autoscale-edit
@@ -60,7 +60,8 @@ All **edit Units but do not publish them** — rolling out is a separate `cub re
    ```
 3. **Write** by running it again with `--change-desc` in place of `--dry-run` (summary + verbatim user prompt).
 4. **Verify**: `cub manage autoscale list --where "Slug = '<unit>'"` shows the new bounds/kind; `findings` clears.
-5. **Roll out** is a separate step — hand off to `release-publish`.
+5. **Read the validation** of each Unit written: `cub unit get --space <space> <unit> -o 'jq=.Unit.ValidationWarnings'`, and `ValidationErrors`. A rule in Warn mode does not block a Release, so a finding the write added (a label value the correctness rules refuse, say) goes out, and can fail the sync, unless it is read here. Fix it before rolling out.
+6. **Roll out** is a separate step — hand off to `release-publish`.
 
 ## Safety
 

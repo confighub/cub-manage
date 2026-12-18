@@ -36,7 +36,7 @@ ServiceMonitor coverage is a **cross-Unit** property: the ServiceMonitor and the
 ## The loop
 
 1. **Preview** with `--dry-run`: `cub manage observability guardrails install --dry-run`.
-2. **Install** by running it without `--dry-run`. The Trigger is `Warn=true` (advisory); promote to blocking with `cub manage guardrails update observability-servicemonitor-coverage --enforce`.
+2. **Install** by running it without `--dry-run`. The Trigger is `Warn=true` (advisory); promote to blocking with `cub manage guardrails update observability-servicemonitor-coverage --enforce`. Re-running `install` keeps each rule's priority and enforcement date unless it is given `--priority` or `--enforced-by`, which set them on every rule of the group, including rules changed since with `guardrails update`. Leave them off a re-run; change one rule with `cub manage guardrails update <rule> --priority <p>`.
 3. **Check**: `cub manage guardrails status`.
 4. **Fix** flagged Services via **observability-instrument**, then re-check.
 

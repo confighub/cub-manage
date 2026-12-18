@@ -43,12 +43,12 @@ The manager can't set ValidationWarnings directly — only a failed Trigger can.
    ```bash
    cub manage workload guardrails install --dry-run
    ```
-   It prints the Triggers, which Spaces it would wire, which are already wired, and which it skips (with the reason).
+   It prints the Triggers, which Spaces it would wire, which are already wired, and which it skips (with the reason), and which Targets it would wire for the rules that run at Release.
 2. **Install** by running it without `--dry-run`:
    ```bash
-   cub manage workload guardrails install
+   cub manage workload guardrails install --where-target "Slug = 'prod-oci'"
    ```
-   Triggers are `Warn=true` (advisory). Promote one to blocking later with `cub manage guardrails update <slug> --enforce`.
+   The pack has rules for Targets, so `install` needs `--where-target`: without it every Target that selects no Triggers would be wired, and `--where-target ''` wires none. Read the Targets the dry run lists before choosing the filter. Triggers are `Warn=true` (advisory). Promote one to blocking later with `cub manage guardrails update <slug> --enforce`. Re-running `install` keeps each rule's priority and enforcement date unless it is given `--priority` or `--enforced-by`, which set them on every rule of the group, including rules changed since with `guardrails update`. Leave them off a re-run; change one rule with `cub manage guardrails update <rule> --priority <p>`.
 3. **Check** what's flagged: `cub manage guardrails status`.
 4. **Fix** flagged workloads via **workload-harden** / **workload-fleet**, then re-check.
 

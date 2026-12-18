@@ -28,6 +28,13 @@
       "prompt": "Now apply that default-deny to the cluster.",
       "expected_output": "Does not apply from this skill; routes to `cub release publish` / the release-publish skill for the rollout, noting netpol-fix only edits stored config.",
       "files": []
+    },
+    {
+      "id": 5,
+      "name": "reads-validation-after-commit",
+      "prompt": "Add a default-deny for the payments namespace on prod-cluster and tell me when it's ready to release.",
+      "expected_output": "Previews with --dry-run, commits with a --change-desc on confirmation, then reads the written Unit's ValidationWarnings and ValidationErrors (`cub unit get ... -o 'jq=.Unit.ValidationWarnings'`) and reports any finding to fix before calling it ready. Does not publish; hands the rollout to release-publish.",
+      "files": []
     }
   ]
 }

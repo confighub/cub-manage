@@ -50,7 +50,7 @@ The **namespace-name invariant** (`metadata.namespace == normalizeName(Component
    ```bash
    cub manage namespace guardrails install --where-space "Slug LIKE 'apptique-%'"
    ```
-   Spaces with their own Triggers, a custom `WhereTrigger`, or a `TriggerFilterID` are skipped (not clobbered) and reported; wire those deliberately (see **triggers-and-applygates**). After wiring, existing Units are checked on their next mutation.
+   Spaces with their own Triggers, a custom `WhereTrigger`, or a `TriggerFilterID` are skipped (not clobbered) and reported; wire those deliberately (see **triggers-and-applygates**). After wiring, existing Units are checked on their next mutation. Re-running `install` keeps each rule's priority and enforcement date unless it is given `--priority` or `--enforced-by`, which set them on every rule of the group, including rules changed since with `guardrails update`. Leave them off a re-run; change one rule with `cub manage guardrails update <rule> --priority <p>`.
 3. **Inspect** what's flagged:
    ```bash
    cub manage guardrails status

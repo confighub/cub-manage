@@ -2,7 +2,7 @@
 name: autoscale-rightsize
 description: 'Set containers'' cpu and memory requests from their VPAs'' recommendations, which ConfigHub records from the clusters. Use for "rightsize", "apply the VPA recommendations", "we''re over-provisioned". Not for adding a VPA (autoscale-edit) or fixed sizes (workload-harden).'
 phase: act
-allowed-tools: Bash(cub manage autoscale --help) Bash(cub manage autoscale * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage autoscale list *) Bash(cub manage autoscale findings *) Bash(cub manage autoscale rightsize) Bash(cub manage autoscale rightsize *) Bash(cub manage autoscale cost) Bash(cub manage autoscale cost *) Bash(cub unit list *) Bash(cub unit data *)
+allowed-tools: Bash(cub manage autoscale --help) Bash(cub manage autoscale * --help) Bash(cub auth status) Bash(cub manage preflight) Bash(cub manage autoscale list *) Bash(cub manage autoscale findings *) Bash(cub manage autoscale rightsize) Bash(cub manage autoscale rightsize *) Bash(cub manage autoscale cost) Bash(cub manage autoscale cost *) Bash(cub unit list *) Bash(cub unit data *) Bash(cub unit get *)
 ---
 
 # autoscale-rightsize
@@ -68,7 +68,8 @@ If `rightsize` reports nothing to change and no VPAs, check step 3: `cub unit li
 2. **Review** the changes with the user. Tell them the memory headroom and minimums used (the output's first line), and how much history the recommendations rest on ("Resting on little history"): recommendations from a day of usage miss weekly peaks, so say so, and offer to check again later or, where memory is listed, to size memory from the upper bound with `--memory-use upperBound`. Sizing cpu from the upper bound as well (`--use upperBound`) reserves cpu the containers have not been seen to use; CPU is compressible, so a short cpu request is throttled, not killed. Say which limits were raised, from the LIMIT column and the notes. Look hard at large cuts to memory requests: memory is not compressible, and a request below what a container needs at its peak gets it evicted or OOM-killed under pressure. `--memory-use upperBound` or `--resources cpu` are the cautious choices. Read the notes under the table and the **Runtime settings** section: a memory limit kept up for a JVM heap, and `GOMEMLIMIT`/`GOMAXPROCS` brought in step, or a `GOMAXPROCS` left as it is because it was chosen rather than following the limit. A resource "Left as it is" because an HPA or ScaledObject scales on its utilization is deliberate: see below.
 3. **Write** by running it again with `--change-desc` (summary + the user's request) in place of `--dry-run`. It ends by counting the Units changed; the changes are the table above.
 4. **Verify**: running `rightsize` again reports 0 requests to change for that scope.
-5. **Roll out** separately — hand off to **release-publish**.
+5. **Read the validation** of each Unit written: `cub unit get --space <space> <unit> -o 'jq=.Unit.ValidationWarnings'`, and `ValidationErrors`. A rule in Warn mode does not block a Release, so a finding the write added (a label value the correctness rules refuse, say) goes out, and can fail the sync, unless it is read here. Fix it before rolling out.
+6. **Roll out** separately — hand off to **release-publish**.
 
 ## Stop conditions
 

@@ -41,7 +41,7 @@ Each rule is a plain **per-resource `vet-cel`** check — a single Unit answers 
 ## The loop
 
 1. **Preview** with `--dry-run`: `cub manage scheduling guardrails install --dry-run` — prints the Triggers, which Spaces it would wire, which are already wired, and which it skips (with the reason).
-2. **Install** by running it without `--dry-run`: `cub manage scheduling guardrails install`. The Triggers are `Warn=true` (advisory). Promote one to blocking with `cub manage guardrails update <rule> --enforce`, e.g. `cub manage guardrails update scheduling-min-domains-needs-donotschedule --enforce`.
+2. **Install** by running it without `--dry-run`: `cub manage scheduling guardrails install`. The Triggers are `Warn=true` (advisory). Promote one to blocking with `cub manage guardrails update <rule> --enforce`, e.g. `cub manage guardrails update scheduling-min-domains-needs-donotschedule --enforce`. Re-running `install` keeps each rule's priority and enforcement date unless it is given `--priority` or `--enforced-by`, which set them on every rule of the group, including rules changed since with `guardrails update`. Leave them off a re-run; change one rule with `cub manage guardrails update <rule> --priority <p>`.
 3. **Check** what's flagged: `cub manage guardrails status`.
 4. **Fix** flagged workloads via **scheduling-place** (placement) or **scheduling-spread** (`set-topology-spread`, which selects the workload's own Pods), then re-check.
 

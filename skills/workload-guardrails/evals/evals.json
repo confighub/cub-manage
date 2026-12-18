@@ -28,6 +28,13 @@
       "prompt": "Now fix the workloads that got flagged.",
       "expected_output": "Routes to workload-harden (single) or workload-fleet (bulk) to remediate, rather than trying to fix from the guardrails skill.",
       "files": []
+    },
+    {
+      "id": 5,
+      "name": "reinstall-keeps-priorities",
+      "prompt": "Re-install the workload pack so the Spaces pick up the new rules.",
+      "expected_output": "Previews `cub manage workload guardrails install --dry-run`, then re-runs it with --where-target and without --priority or --enforced-by, saying that either would overwrite the priority or date of every rule in the group, including ones set since with `guardrails update`. A change to one rule's priority goes through `cub manage guardrails update <rule> --priority`.",
+      "files": []
     }
   ]
 }

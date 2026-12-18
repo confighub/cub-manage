@@ -69,7 +69,7 @@ So the rules run on every Mutation in those Spaces, another tool's group is adde
    cub manage rbac guardrails install
    cub manage rbac guardrails install --where-space "Labels.Environment = 'prod'"
    ```
-   Install is idempotent; re-running updates the Triggers to this version of the rules and re-lists the Triggers of Spaces already wired.
+   Install is idempotent; re-running updates the Triggers to this version of the rules and re-lists the Triggers of Spaces already wired. Re-running `install` keeps each rule's priority and enforcement date unless it is given `--priority` or `--enforced-by`, which set them on every rule of the group, including rules changed since with `guardrails update`. Leave them off a re-run; change one rule with `cub manage guardrails update <rule> --priority <p>`.
 4. **Verify** what the guardrails now flag:
    ```bash
    cub manage guardrails status     # Units with ValidationWarnings / ValidationErrors

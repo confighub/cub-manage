@@ -46,7 +46,7 @@ Turn the autoscaling anti-patterns into **enforcement** — advisory ValidationW
 ## The loop
 
 1. **Preview** with `--dry-run`: `cub manage autoscale guardrails install --dry-run` — prints the Triggers, which Spaces it would wire, which are already wired, and which it skips (with the reason).
-2. **Install** by running it without `--dry-run`: `cub manage autoscale guardrails install` (and `cub manage guardrails install` for schema validation). The Triggers are `Warn=true` (advisory). Promote one to blocking with `cub manage guardrails update <slug> --enforce`.
+2. **Install** by running it without `--dry-run`: `cub manage autoscale guardrails install` (and `cub manage guardrails install --where-target <filter>` for schema validation; the basic pack has rules for Targets, so it needs `--where-target`, `''` for none). The Triggers are `Warn=true` (advisory). Promote one to blocking with `cub manage guardrails update <slug> --enforce`. Re-running `install` keeps each rule's priority and enforcement date unless it is given `--priority` or `--enforced-by`, which set them on every rule of the group, including rules changed since with `guardrails update`. Leave them off a re-run; change one rule with `cub manage guardrails update <rule> --priority <p>`.
 3. **Check** what's flagged: `cub manage guardrails status`.
 4. **Fix** flagged autoscalers via **autoscale-edit**, then re-check.
 

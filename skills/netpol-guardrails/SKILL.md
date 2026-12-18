@@ -55,7 +55,7 @@ The manager itself cannot set ValidationWarnings/ValidationErrors — only a fai
    ```bash
    cub manage netpol guardrails install --where-space "Slug LIKE 'apptique-%'"
    ```
-   Spaces with a pre-existing custom `WhereTrigger` are skipped (not clobbered) and reported; add the `netpol` group to their `WhereTrigger` deliberately (see **triggers-and-applygates**).
+   Spaces with a pre-existing custom `WhereTrigger` are skipped (not clobbered) and reported; add the `netpol` group to their `WhereTrigger` deliberately (see **triggers-and-applygates**). Re-running `install` keeps each rule's priority and enforcement date unless it is given `--priority` or `--enforced-by`, which set them on every rule of the group, including rules changed since with `guardrails update`. Leave them off a re-run; change one rule with `cub manage guardrails update <rule> --priority <p>`.
 3. **Inspect** what's flagged:
    ```bash
    cub manage guardrails status
