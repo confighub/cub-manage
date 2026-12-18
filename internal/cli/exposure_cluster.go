@@ -129,13 +129,11 @@ var (
 
 // traefikRuleHosts are the hosts that the Host matchers of the Traefik rule m name, without
 // their quotes, however the rule combines them: Host(`a.example.com`), or in Traefik v2
-// Host(`a.example.com`, `b.example.com`). HostRegexp is not a Host matcher. The rule is split
-// on Host( rather than matched with a regular expression, which vet-cel offers only on a
-// Kubernetes toolchain. v is a name for the comprehension variables, unique within an expression.
+// Host(`a.example.com`, `b.example.com`). HostRegexp is not a Host matcher. v is a name for the
+// comprehension variables, unique within an expression.
 func traefikRuleHosts(m, v string) string {
-	parts, a := v+"p", v+"a"
-	return "([" + m + ".split('Host(')].map(" + parts + ", " + parts + ".slice(1, size(" + parts + ")))[0]" +
-		".map(" + v + ", " + v + ".split(')')[0].split(',')" +
+	a := v + "a"
+	return "(" + m + ".findAll('Host\\\\([^)]*\\\\)').map(" + v + ", " + v + ".substring(5, size(" + v + ") - 1).split(',')" +
 		".map(" + a + ", " + a + ".trim()).filter(" + a + ", size(" + a + ") > 2).map(" + a + ", " + a + ".substring(1, size(" + a + ") - 1))).flatten())"
 }
 
@@ -167,8 +165,8 @@ var traefikHTTPSRedirects = func() string {
 
 var traefikHTTPSRedirect = guardrails.Check{Control: "CH-0611", Name: traefikHTTPSRedirectCheck, Rule: traefikHTTPSRedirectCheck,
 	DisplayName: "Traefik HTTPS routes redirect HTTP",
-	Description: "Warns on a route of a Traefik IngressRoute on the HTTPS entry point naming a host that no IngressRoute on the HTTP entry point redirects to HTTPS, with a route naming the host and a Middleware whose redirectScheme is https, so a client asking for http:// gets no answer or an unencrypted one. Hosts are read from Host matchers, not HostRegexp. Optional: for a cluster whose Traefik redirects with an IngressRoute per host; one redirecting every request on the HTTP entry point, in Traefik's static configuration, needs none. Not checked for a Unit with no Target. Fix: add an IngressRoute on the HTTP entry point for the host, using a redirectScheme Middleware.",
-	Engine:      guardrails.EngineCEL, Priority: guardrails.PriorityMedium, ResourceTypes: traefikRouteTypes, Optional: true,
+	Description: "Warns on a route of a Traefik IngressRoute on the HTTPS entry point naming a host that no IngressRoute on the HTTP entry point redirects to HTTPS, with a route naming the host and a Middleware whose redirectScheme is https, so a client asking for http:// gets no answer or an unencrypted one. Hosts are read from Host matchers, not HostRegexp. Not checked for a Unit with no Target. Fix: add an IngressRoute on the HTTP entry point for the host, using a redirectScheme Middleware.",
+	Engine:      guardrails.EngineCEL, Priority: guardrails.PriorityMedium, ResourceTypes: traefikRouteTypes,
 	Failures:  celrule.When(celrule.OnACluster, traefikHTTPSRedirects),
 	OtherData: []guardrails.OtherData{otherIngressRoutes, otherMiddlewares},
 	Params: []guardrails.Param{
