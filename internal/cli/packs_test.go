@@ -83,6 +83,33 @@ func TestExposureChecks(t *testing.T) {
 	})
 }
 
+// An EKS cluster fails when its public endpoint is on, or unset, and any address may use it. The
+// addresses are not read while the endpoint is off.
+func TestEKSPublicEndpoint(t *testing.T) {
+	ack := func(vpc string) string {
+		return "apiVersion: eks.services.k8s.aws/v1alpha1\nkind: Cluster\nmetadata:\n  name: shop\nspec:\n  resourcesVPCConfig: " + vpc + "\n"
+	}
+	crossplane := func(vpc string) string {
+		return "apiVersion: eks.aws.upbound.io/v1beta2\nkind: Cluster\nmetadata:\n  name: shop\nspec:\n  forProvider:\n    vpcConfig: " + vpc + "\n"
+	}
+	const check = "eks-public-endpoint"
+	ackPath, crossplanePath := []string{"spec.resourcesVPCConfig.endpointPublicAccess"}, []string{"spec.forProvider.vpcConfig.endpointPublicAccess"}
+	expectFailures(t, exposurePack, []failing{
+		{check, ack("{endpointPublicAccess: true, publicAccessCIDRs: [0.0.0.0/0]}"), nil, ackPath},
+		{check, ack("{endpointPublicAccess: true, publicAccessCIDRs: [203.0.113.0/24, '::/0']}"), nil, ackPath},
+		{check, ack("{endpointPublicAccess: true}"), nil, ackPath},
+		{check, ack("{subnetIDs: [subnet-a]}"), nil, ackPath},
+		{check, crossplane("{endpointPublicAccess: true}"), nil, crossplanePath},
+		{check, crossplane("{endpointPublicAccess: true, publicAccessCidrs: [0.0.0.0/0]}"), nil, crossplanePath},
+	})
+	expectPasses(t, exposurePack, []failing{
+		{check, ack("{endpointPublicAccess: false, endpointPrivateAccess: true, publicAccessCIDRs: [0.0.0.0/0]}"), nil, nil},
+		{check, ack("{endpointPublicAccess: true, publicAccessCIDRs: [203.0.113.0/24]}"), nil, nil},
+		{check, crossplane("{endpointPublicAccess: false}"), nil, nil},
+		{check, crossplane("{endpointPublicAccess: true, publicAccessCidrs: [203.0.113.0/24]}"), nil, nil},
+	})
+}
+
 func TestSecretsChecks(t *testing.T) {
 	expectFailures(t, secretsPack, []failing{
 		{"no-secret-resources", "apiVersion: v1\nkind: Secret\nmetadata:\n  name: db\ndata:\n  password: aHVudGVyMg==\n", nil, []string{"data"}},
