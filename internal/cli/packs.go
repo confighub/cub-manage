@@ -7,6 +7,8 @@ package cli
 // installed with `cub manage guardrails <pack> install`, and a Space opts into each on its own.
 
 import (
+	"strings"
+
 	"github.com/confighub/sdk/managerkit/guardrails"
 
 	"github.com/confighub/cub-manage/internal/celrule"
@@ -31,6 +33,17 @@ func withParam(c guardrails.Check, p guardrails.Param) guardrails.Check {
 // failIf is a one-failure list when bad holds, and an empty one otherwise.
 func failIf(bad, path, value, detail string) string {
 	return "(" + bad + " ? [" + celrule.Failure(path, value, detail) + "] : [])"
+}
+
+// eksOpenEndpoint fails an EKS cluster whose public API endpoint is on and open to any address.
+// path is its VPC configuration, and cidrs the field there listing the addresses allowed. EKS
+// turns the endpoint on, and allows every address, unless told otherwise, so an unset field fails.
+// The addresses have no effect while the endpoint is off, so then they are not read.
+func eksOpenEndpoint(path, cidrs string) string {
+	vpc := "r.?" + strings.ReplaceAll(path, ".", ".?")
+	public := vpc + ".?endpointPublicAccess"
+	return failIf(public+".orValue(true) != false && ["+vpc+".?"+cidrs+".orValue([])].exists(c, size(c) == 0 || c.exists(x, x in ['0.0.0.0/0', '::/0']))",
+		celrule.Lit(path+".endpointPublicAccess"), public, "'the EKS API endpoint is public and open to any address'")
 }
 
 // param is the value of the check's parameter name, empty when it is not given.
@@ -58,6 +71,9 @@ var (
 
 // traefikRouteTypes are Traefik's HTTP routes, under its API group's current name and the one before.
 var traefikRouteTypes = []string{"traefik.io/v1alpha1/IngressRoute", "traefik.containo.us/v1alpha1/IngressRoute"}
+
+// eksClusterTypes are the EKS clusters that AWS Controllers for Kubernetes and Crossplane manage.
+var eksClusterTypes = []string{"eks.services.k8s.aws/v1alpha1/Cluster", "eks.aws.upbound.io/v1beta2/Cluster"}
 
 // concat is the lists' elements, in a new list.
 func concat(lists ...[]string) []string {
@@ -147,6 +163,11 @@ var exposurePack = guardrails.Pack{
 			ingressTypes, "KY:restrict-ingress-classes"),
 			guardrails.Param{Name: "allowed", Description: "the allowed IngressClasses, comma-separated", Required: true})),
 		traefikHTTPSRedirect,
+		celCheck("CH-0612", "eks-public-endpoint", guardrails.PriorityHigh, "EKS API endpoints are not open to the internet",
+			"Warns on an EKS Cluster, of AWS Controllers for Kubernetes or Crossplane, whose public API endpoint is on, or unset, and open to any address: its public access CIDRs are unset, or include 0.0.0.0/0 or ::/0. They are not read while the public endpoint is off. Fix: set endpointPublicAccess: false and endpointPrivateAccess: true, or limit the public access CIDRs to known ranges.",
+			"(r.kind == 'Cluster' ? (r.apiVersion.startsWith('eks.services.k8s.aws/') ? "+eksOpenEndpoint("spec.resourcesVPCConfig", "publicAccessCIDRs")+
+				" : "+eksOpenEndpoint("spec.forProvider.vpcConfig", "publicAccessCidrs")+") : [])",
+			eksClusterTypes, "KS:C-0227"),
 	},
 }
 
@@ -255,7 +276,7 @@ var toolPacks = []struct {
 	pack  guardrails.Pack
 	short string
 }{
-	{exposurePack, "Services, Ingresses, Gateways and Traefik IngressRoutes: no externalIPs, NodePorts or nginx snippets; TLS; named hosts"},
+	{exposurePack, "Services, Ingresses, Gateways and Traefik IngressRoutes: no externalIPs, NodePorts or nginx snippets; TLS; named hosts. EKS clusters: no API endpoint open to the internet"},
 	{secretsPack, "No Secret values in configuration, and no credentials in env or ConfigMaps"},
 	{metadataPack, "Not in the default namespace; required labels and annotations"},
 	{storagePack, "No hostPath or FlexVolume PersistentVolumes; claims name a storage class"},

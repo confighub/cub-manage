@@ -133,7 +133,7 @@ Service into `observability-servicemonitor-coverage`, which checks no other Serv
 the intents that except a resource from it (`ExceptIntents`) or the one it is opted into by
 (`OptInIntent`), and its rule's WhereResource tests the annotation. `cub manage guardrails intent`
 adds, removes and lists them.
-Rules about every resource or every Unit rather than one group's kinds are the tool's: the `basic` group, installed with `cub manage guardrails install` (section 7.6). So are the packs no command group owns -- `exposure` (Services, Ingresses, Gateways, and Traefik's IngressRoutes), `secrets`, `metadata` and `storage` -- each installed with `cub manage guardrails <pack> install` and opted into on its own.
+Rules about every resource or every Unit rather than one group's kinds are the tool's: the `basic` group, installed with `cub manage guardrails install` (section 7.6). So are the packs no command group owns -- `exposure` (Services, Ingresses, Gateways, Traefik's IngressRoutes, and EKS clusters' API endpoints), `secrets`, `metadata` and `storage` -- each installed with `cub manage guardrails <pack> install` and opted into on its own.
 
 Most rules are per-resource CEL expressions run by `vet-cel`, or another validating function such
 as `vet-images`. A `vet-cel` rule reports, for a resource that fails it, each attribute that failed
